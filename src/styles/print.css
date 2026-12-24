@@ -1,0 +1,848 @@
+/* ==========================================================================
+   OFFICIAL BMA ID CARD (EXACT 8.5cm x 5.5cm) & A4 LANDSCAPE CERTIFICATE
+   Zero-overflow spacing across all themes, QR codes, Extra Fields & 114% scale
+   ========================================================================== */
+
+.official-card {
+  position: relative;
+  width: 8.5cm;
+  height: 5.5cm;
+  background: #ffffff;
+  color: #000000;
+  font-family: var(--card-font-family, var(--font-official));
+  font-feature-settings: "liga", "kern";
+  overflow: hidden;
+  box-sizing: border-box;
+  border: 1px dotted #1f2937;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.official-card.cut-crop {
+  border: 0.4pt solid #cbd5e1;
+}
+
+.official-card.cut-none {
+  border: 0.5pt solid #e2e8f0;
+}
+
+.official-card.theme-emerald-double {
+  box-shadow:
+    inset 0 0 0 0.65mm var(--card-accent-primary, #095236),
+    inset 0 0 0 1.1mm #ffffff,
+    inset 0 0 0 1.35mm var(--card-accent-gold, #b8962e);
+}
+
+.official-card * {
+  box-sizing: border-box;
+  font-family: var(--card-font-family, var(--font-official));
+  color: #000000;
+}
+
+/* Theme top accent bar */
+.card-theme-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2.1mm;
+  background: linear-gradient(
+    90deg,
+    var(--card-accent-primary, #095236),
+    var(--card-accent-secondary, #0b6b44)
+  );
+  border-bottom: 0.4mm solid var(--card-accent-gold, #b8962e);
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* Security watermark */
+.card-watermark {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 27mm;
+  height: 27mm;
+  transform: translate(-50%, -50%);
+  opacity: var(--card-watermark-opacity, 0.065);
+  object-fit: contain;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Crop marks overlay */
+.card-crop-marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.card-crop-marks span {
+  position: absolute;
+  width: 3mm;
+  height: 3mm;
+}
+
+.card-crop-marks span:nth-child(1) {
+  top: 0;
+  left: 0;
+  border-top: 0.75pt solid #000;
+  border-left: 0.75pt solid #000;
+}
+.card-crop-marks span:nth-child(2) {
+  top: 0;
+  right: 0;
+  border-top: 0.75pt solid #000;
+  border-right: 0.75pt solid #000;
+}
+.card-crop-marks span:nth-child(3) {
+  bottom: 0;
+  left: 0;
+  border-bottom: 0.75pt solid #000;
+  border-left: 0.75pt solid #000;
+}
+.card-crop-marks span:nth-child(4) {
+  bottom: 0;
+  right: 0;
+  border-bottom: 0.75pt solid #000;
+  border-right: 0.75pt solid #000;
+}
+
+/* Front Card */
+.official-card-front-inner {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  padding: 1.8mm 3.6mm 2.1mm;
+  text-align: center;
+}
+
+.official-card.theme-emerald-header .official-card-front-inner {
+  padding-top: 3mm;
+}
+
+.official-card.theme-emerald-double .official-card-front-inner {
+  padding: 2.5mm 4.2mm 2.4mm;
+}
+
+.official-card-front-header-row {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.official-card-front-header-row.align-top-left {
+  flex-direction: row;
+  align-items: center;
+  text-align: left;
+  gap: 2.2mm;
+  margin-top: 0.3mm;
+}
+
+.official-card-seal {
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.official-card-titles {
+  width: 100%;
+  margin-top: 0.6mm;
+  min-width: 0;
+}
+
+.official-card-front-header-row.align-top-left .official-card-titles {
+  margin-top: 0;
+  text-align: left;
+}
+
+.official-card-titles h2,
+.official-card-titles p {
+  margin: 0;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  -webkit-text-stroke: 0.16px currentColor;
+}
+
+.official-card-project-sub {
+  margin: 0.5mm 0 0;
+  width: 100%;
+  font-weight: 700;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  -webkit-text-stroke: 0.15px currentColor;
+}
+
+.official-card-meta {
+  margin-top: auto;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1.16fr 0.84fr;
+  column-gap: 2mm;
+  padding-bottom: 0.2mm;
+  font-size: calc(10.5px * var(--card-font-scale, 1));
+  line-height: 1.12;
+}
+
+.official-card-meta-left {
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35mm;
+}
+
+.official-card-meta-right {
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-end;
+}
+
+.card-meta-line {
+  display: flex;
+  align-items: baseline;
+  gap: 1mm;
+  white-space: nowrap;
+}
+
+.card-meta-line.align-right {
+  justify-content: flex-end;
+}
+
+.card-meta-label {
+  flex-shrink: 0;
+  font-size: calc(10.2px * var(--card-font-scale, 1));
+  font-weight: 400;
+}
+
+.card-meta-value {
+  font-size: calc(12.2px * var(--card-font-scale, 1));
+  font-weight: 700;
+  line-height: 1.05;
+  white-space: nowrap;
+  -webkit-text-stroke: 0.15px currentColor;
+}
+
+.has-dotted-guides .card-meta-value {
+  border-bottom: 0.6pt dotted #334155;
+  padding: 0 0.8mm 0.15mm;
+  min-width: 13mm;
+  text-align: center;
+}
+
+.card-meta-office {
+  font-size: calc(10.2px * var(--card-font-scale, 1));
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Back Card */
+.official-card-back-inner {
+  position: relative;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: 25.5mm 1fr;
+  gap: 2mm;
+  height: 100%;
+  padding: 2.6mm 3.6mm 5.1mm 2.5mm;
+}
+
+.official-card.theme-emerald-header .official-card-back-inner {
+  padding-top: 3.3mm;
+}
+
+.official-card.theme-emerald-double .official-card-back-inner {
+  padding: 3.1mm 4.1mm 5.2mm 2.9mm;
+}
+
+.official-card-photo-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.official-card-photo-box {
+  width: 24mm;
+  height: 29mm;
+  border: 1px solid #111111;
+  background: #fafafa;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.official-card-photo-box.is-rounded {
+  border-radius: 2mm;
+}
+
+.official-card-photo-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.official-card-holder-sign {
+  margin-top: 2.6mm;
+  width: 100%;
+  text-align: center;
+}
+
+.official-card-holder-sign-line {
+  width: 92%;
+  height: 4.8mm;
+  margin: 0 auto;
+  border-bottom: 0.75pt dotted #111111;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.official-card-holder-sign-line img {
+  max-height: 4.5mm;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+.official-card-holder-sign-label {
+  margin-top: 0.5mm;
+  font-size: calc(11.4px * var(--card-font-scale, 1));
+  line-height: 1;
+}
+
+.official-card-info-col {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-top: 0.3mm;
+  padding-bottom: 0.2mm;
+}
+
+.official-card-citizen-label {
+  text-align: center;
+  font-size: calc(12.8px * var(--card-font-scale, 1));
+  font-weight: 700;
+  line-height: 1;
+  -webkit-text-stroke: 0.14px currentColor;
+}
+
+.official-card-citizen-value {
+  margin-top: 0.5mm;
+  padding-bottom: 0.35mm;
+  text-align: center;
+  font-size: calc(13.2px * var(--card-font-scale, 1));
+  letter-spacing: 0.06em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.has-dotted-guides .official-card-citizen-value {
+  border-bottom: 0.6pt dotted #334155;
+  margin-left: 2mm;
+  margin-right: 2mm;
+}
+
+.official-card-fields {
+  margin-top: 1.1mm;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55mm;
+}
+
+.official-card-fields.compact {
+  margin-top: 0.7mm;
+  gap: 0.3mm;
+}
+
+.official-card-field-row {
+  display: flex;
+  align-items: baseline;
+  gap: 1mm;
+  min-width: 0;
+}
+
+.official-card-field-label {
+  flex-shrink: 0;
+  font-size: calc(12.4px * var(--card-font-scale, 1));
+  line-height: 1.02;
+}
+
+.official-card-field-value {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.02;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-left: 0.5mm;
+}
+
+.has-dotted-guides .official-card-field-value {
+  border-bottom: 0.6pt dotted #334155;
+  padding-bottom: 0.15mm;
+}
+
+.official-card-issuer-block {
+  margin-top: auto;
+  margin-bottom: 0.4mm;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.official-card-issuer-block.has-qr {
+  padding-right: 12.2mm;
+}
+
+.official-card-issuer-sig-wrap {
+  height: 6.4mm;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  margin-bottom: 0.15mm;
+}
+
+.official-card-issuer-sig-wrap.compact {
+  height: 5mm;
+}
+
+.official-card-issuer-sig-wrap img {
+  max-height: calc(6.4mm * var(--card-issuer-sig-scale, 1));
+  max-width: 30mm;
+  object-fit: contain;
+}
+
+.official-card-issuer-name {
+  font-size: calc(11.6px * var(--card-font-scale, 1));
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.has-dotted-guides .official-card-issuer-name-line {
+  display: inline-block;
+  min-width: 21mm;
+  border-bottom: 0.6pt dotted #334155;
+  padding: 0 1mm;
+}
+
+.official-card-issuer-position {
+  margin-top: 0.3mm;
+  line-height: 1;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.official-card-issuer-role {
+  margin-top: 0.3mm;
+  font-size: calc(11.2px * var(--card-font-scale, 1));
+  line-height: 1;
+}
+
+.official-card-qr-box {
+  position: absolute;
+  right: 0;
+  bottom: 0.5mm;
+  width: 10.4mm;
+  height: 10.4mm;
+  padding: 0.5mm;
+  background: #ffffff;
+  border: 0.45pt solid #cbd5e1;
+  border-radius: 0.9mm;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.official-card-qr-box svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.official-card-footnote {
+  position: absolute;
+  z-index: 3;
+  bottom: 0.7mm;
+  left: 1.5mm;
+  right: 1.5mm;
+  text-align: center;
+  font-size: 7.6px;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==========================================================================
+   CERTIFICATE PREVIEW (RESPONSIVE CONTAINER QUERY SCALE 297:210)
+   ========================================================================== */
+.cert-preview-shell {
+  container-type: inline-size;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 297 / 210;
+  background: #ffffff;
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+  font-family: var(--card-font-family, var(--font-official));
+  font-feature-settings: "liga", "kern";
+  color: #1a1a1a;
+}
+
+.cert-preview-shell * {
+  box-sizing: border-box;
+  font-family: var(--card-font-family, var(--font-official));
+}
+
+.cert-frame-border {
+  position: absolute;
+  inset: 2cqw;
+  border: 0.25cqw solid var(--card-accent-gold, #b8962e);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.cert-frame-inner-border {
+  position: absolute;
+  inset: 2.9cqw;
+  border: 0.1cqw solid var(--card-accent-gold, #b8962e);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.cert-corner-svg {
+  position: absolute;
+  width: 12cqw;
+  height: 12cqw;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.cert-corner-svg.tl { top: 1.6cqw; left: 1.6cqw; }
+.cert-corner-svg.tr { top: 1.6cqw; right: 1.6cqw; transform: scaleX(-1); }
+.cert-corner-svg.bl { bottom: 1.6cqw; left: 1.6cqw; transform: scaleY(-1); }
+.cert-corner-svg.br { bottom: 1.6cqw; right: 1.6cqw; transform: scale(-1, -1); }
+
+.cert-divider-svg {
+  position: absolute;
+  left: 16cqw;
+  right: 16cqw;
+  width: 68cqw;
+  height: 2.6cqw;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.cert-divider-svg.top { top: 1.15cqw; }
+.cert-divider-svg.bottom { bottom: 1.15cqw; transform: scaleY(-1); }
+
+.cert-side-ornament {
+  position: absolute;
+  top: 20%;
+  bottom: 20%;
+  width: 1.4cqw;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.cert-side-ornament.left { left: 2.1cqw; }
+.cert-side-ornament.right { right: 2.1cqw; }
+
+.cert-side-bar {
+  width: 1.2px;
+  flex: 1;
+  background: var(--card-accent-gold, #b8962e);
+}
+
+.cert-side-swirl {
+  width: 1.35cqw;
+  height: 2.7cqw;
+  margin: 0.2cqw 0;
+}
+
+.cert-content-body {
+  position: relative;
+  z-index: 4;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 4.5cqw 5.5cqw 4.3cqw;
+  text-align: center;
+}
+
+.cert-logo-img {
+  width: 9.2cqw;
+  height: 9.2cqw;
+  object-fit: contain;
+  margin-bottom: 0.15cqw;
+}
+
+.cert-org-text {
+  font-size: 4.1cqw;
+  font-weight: 700;
+  line-height: 1.08;
+  white-space: nowrap;
+  max-width: 96%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cert-certify-text {
+  margin-top: 0.2cqw;
+  font-size: 3.3cqw;
+  line-height: 1.08;
+}
+
+.cert-recipient-name {
+  margin-top: 0.35cqw;
+  font-size: 3.85cqw;
+  font-weight: 700;
+  line-height: 1.12;
+  max-width: 92%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cert-trained-text {
+  margin-top: 0.45cqw;
+  font-size: 3.2cqw;
+  line-height: 1.08;
+}
+
+.cert-course-text {
+  margin-top: 0.2cqw;
+  font-size: 3.2cqw;
+  font-weight: 700;
+  line-height: 1.12;
+}
+
+.cert-wish-text {
+  margin-top: 0.2cqw;
+  font-size: 2.85cqw;
+  line-height: 1.12;
+}
+
+.cert-date-text {
+  width: 100%;
+  margin-top: 0.45cqw;
+  padding-right: 12cqw;
+  text-align: right;
+  font-size: 3.15cqw;
+  line-height: 1.1;
+}
+
+.cert-sign-area {
+  align-self: flex-end;
+  min-width: 26cqw;
+  margin-right: 5cqw;
+  margin-top: 0.15cqw;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.cert-sign-image {
+  height: 4cqw;
+  max-width: 16cqw;
+  object-fit: contain;
+  margin-bottom: -0.9cqw;
+}
+
+.cert-sign-dots {
+  font-size: 2.1cqw;
+  letter-spacing: 0.16cqw;
+  line-height: 1;
+  margin-top: 0.35cqw;
+}
+
+.cert-sign-issuer {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  margin-top: 0.15cqw;
+  font-size: 2.3cqw;
+  line-height: 1;
+}
+
+.cert-sign-issuer-line {
+  display: inline-block;
+  min-width: 21cqw;
+  border-bottom: 1px dotted #1a1a1a;
+  padding: 0 0.7cqw 0.1cqw;
+  text-align: center;
+}
+
+.cert-sign-position {
+  margin-top: 0.15cqw;
+  font-size: 2.45cqw;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.cert-footnote-text {
+  margin-top: auto;
+  width: 100%;
+  padding-left: 5.5cqw;
+  padding-bottom: 0.25cqw;
+  text-align: left;
+  font-size: 1.4cqw;
+  line-height: 1.1;
+}
+
+/* ==========================================================================
+   ON-SCREEN A4 PREVIEW SHEET (RESPONSIVE ZOOM — ZERO SCROLLBAR)
+   ========================================================================== */
+.a4-screen-sheet {
+  width: 100%;
+  max-width: 740px;
+  margin: 0 auto;
+  background: #ffffff;
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-md);
+  padding: 14px;
+  border-radius: var(--radius-md);
+}
+
+.a4-screen-viewport {
+  width: 100%;
+  overflow: hidden;
+  display: flex;
+  justify-content: center;
+}
+
+.a4-paper-mockup {
+  width: 21cm;
+  min-height: 29.7cm;
+  padding: 4mm 2cm 3mm;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5mm;
+}
+
+.a4-person-pair {
+  display: grid;
+  grid-template-columns: 8.5cm 8.5cm;
+  width: 17cm;
+  height: 5.5cm;
+  gap: 0;
+}
+
+.a4-duplex-grid {
+  display: grid;
+  grid-template-columns: 8.5cm 8.5cm;
+  width: 17cm;
+  column-gap: 2mm;
+  row-gap: 1.5mm;
+}
+
+/* ==========================================================================
+   PRINT MEDIA RULES (A4 PORTRAIT CARDS — 9mm VERTICAL SAFETY MARGIN)
+   ========================================================================== */
+.print-only-container {
+  display: none;
+}
+
+@media print {
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
+
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-container {
+    display: block !important;
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 21cm;
+    background: #ffffff;
+  }
+
+  .print-a4-sheet {
+    box-sizing: border-box;
+    width: 21cm;
+    height: 29.7cm;
+    overflow: hidden;
+    padding: 4mm 2cm 3mm;
+    padding-left: calc(2cm + var(--print-offset-x));
+    padding-top: calc(4mm + var(--print-offset-y));
+    display: flex;
+    flex-direction: column;
+    gap: 1.5mm;
+    page-break-after: always;
+    break-after: page;
+  }
+
+  .print-a4-sheet:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+
+  .print-person-row {
+    display: grid;
+    grid-template-columns: 8.5cm 8.5cm;
+    width: 17cm;
+    height: 5.5cm;
+    gap: 0;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  .print-duplex-grid {
+    display: grid;
+    grid-template-columns: 8.5cm 8.5cm;
+    width: 17cm;
+    column-gap: 2mm;
+    row-gap: 1.5mm;
+  }
+
+  .official-card {
+    box-shadow: none !important;
+    margin: 0 !important;
+  }
+
+  .official-card.cut-none {
+    border: none !important;
+  }
+}

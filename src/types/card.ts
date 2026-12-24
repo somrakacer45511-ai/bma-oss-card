@@ -1,0 +1,130 @@
+export interface VolunteerCard {
+  id: string;
+  cardNumber: string;
+  citizenId: string;
+  fullName: string;
+  affiliation: string;
+  position: string;
+  issuingOffice: string;
+  issuerPosition: string;
+  issuerName: string;
+  issuerSignature: string;
+  issueDate: string; // ISO YYYY-MM-DD
+  expiryDate: string; // ISO YYYY-MM-DD
+  photo: string; // Compressed data URL
+  holderSignature?: string; // Optional digital signature of volunteer
+  phone?: string;
+  district?: string;
+  notes?: string;
+  updatedAt?: string;
+}
+
+export type CutGuideStyle = 'dotted' | 'crop' | 'none';
+export type CardVisualTheme = 'classic' | 'emerald-header' | 'emerald-double';
+export type CardAccentColor = 'emerald' | 'navy' | 'charcoal' | 'gold';
+export type CardFontFamily = 'THSarabunIT9' | 'Sarabun';
+export type NumeralStyle = 'thai' | 'arabic';
+export type PrintLayoutMode = 'paired' | 'duplex-separate';
+export type QrContentMode = 'official' | 'full';
+
+export interface CardTemplateConfig {
+  // Front card texts & layout
+  frontTitle1: string;
+  frontTitle2: string;
+  frontProjectLine1: string;
+  frontProjectLine2: string;
+  frontDepartment: string;
+  frontSubDepartment: string;
+  labelCardNumber: string;
+  labelIssueDate: string;
+  labelExpiryDate: string;
+  logoSizeMm: number;
+  logoAlign: 'center' | 'top-left';
+
+  // Back card texts & layout
+  backCitizenLabel: string;
+  backNameLabel: string;
+  backAffiliationLabel: string;
+  backPositionLabel: string;
+  backDistrictLabel: string;
+  showHolderPositionOnBack: boolean;
+  showDistrictOnBack: boolean;
+  backHolderSignLabel: string;
+  backIssuerPosPrefix: string;
+  backIssuerRoleLabel: string;
+  backFootnote: string;
+  showDottedGuides: boolean;
+  showQrCode: boolean;
+  qrContentMode: QrContentMode;
+  photoShape: 'square' | 'rounded';
+
+  // Theme & typography
+  visualTheme: CardVisualTheme;
+  themeAccent: CardAccentColor;
+  showWatermark: boolean;
+  watermarkOpacity: number;
+  cardFont: CardFontFamily;
+  numeralStyle: NumeralStyle;
+  shortMonthPeriod: boolean;
+  fontScale: number;
+  issuerSigScale: number;
+
+  // Certificate texts
+  certOrgTitle: string;
+  certCourseLine1: string;
+  certCourseLine2: string;
+  certWishLine1: string;
+  certWishLine2: string;
+  certFootnote: string;
+}
+
+export interface PrintCalibration {
+  offsetXmm: number;
+  offsetYmm: number;
+  cutGuide: CutGuideStyle;
+  showSignatureOnCert: boolean;
+  printLayout: PrintLayoutMode;
+}
+
+export interface AppSettings {
+  logoSrc: string;
+  issuerName: string;
+  issuerPosition: string;
+  issuingOffice: string;
+  issuerSignature: string;
+  calibration: PrintCalibration;
+  template: CardTemplateConfig;
+}
+
+export type CardStatus = 'active' | 'expiring_soon' | 'expired' | 'needs_photo' | 'incomplete';
+
+export type WorkspaceTab = 'studio' | 'designer' | 'registry' | 'batch' | 'settings';
+
+export type PreviewMode = 'card' | 'certificate' | 'a4sheet';
+
+export type CardSideFocus = 'both' | 'front' | 'back';
+
+export interface StorageStats {
+  engine: 'IndexedDB + LocalMirror' | 'localStorage';
+  cardCount: number;
+  estimatedBytes: number;
+  legacySlotsFound: number;
+  lastSavedAt: string | null;
+  lastAutoBackupAt: string | null;
+}
+
+export interface ImportRowPreview {
+  rowIndex: number;
+  card: VolunteerCard;
+  isDuplicateInFile: boolean;
+  duplicateCardNumberInFile: boolean;
+  existingMatchId?: string;
+  warnings: string[];
+  selected: boolean;
+}
+
+export interface ToastItem {
+  id: string;
+  type: 'success' | 'info' | 'warning' | 'error';
+  message: string;
+}
