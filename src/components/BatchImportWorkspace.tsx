@@ -2,10 +2,12 @@ import {
   AlertTriangle,
   CalendarPlus,
   CheckCircle2,
+  ClipboardPaste,
   Download,
   FileSpreadsheet,
   FileUp,
   Hash,
+  ImagePlus,
   SearchCheck,
   Sparkles,
   UploadCloud,
@@ -20,12 +22,20 @@ import {
   parseImportJson,
   parseImportSpreadsheet,
 } from '../utils/excelAndBackup';
-import { formatDisplayDateBE } from '../utils/thaiFormat';
+import {
+  addYearsMinusOneDay,
+  extractDigits,
+  formatDisplayDateBE,
+  getTodayIso,
+  parseBulkThaiRosterText,
+  toArabicDigits,
+} from '../utils/thaiFormat';
 
 interface BatchImportWorkspaceProps {
   cards: VolunteerCard[];
   settings: AppSettings;
   onCommitImport: (selectedCards: VolunteerCard[]) => void;
+  onBatchAttachPhotos: (updates: Array<{ id: string; photo: string }>) => void;
   onAutoNumberAll: () => void;
   onComputeMissingExpiry: () => void;
   onCheckDuplicates: () => void;
@@ -37,6 +47,7 @@ export function BatchImportWorkspace({
   cards,
   settings,
   onCommitImport,
+  onBatchAttachPhotos,
   onAutoNumberAll,
   onComputeMissingExpiry,
   onCheckDuplicates,
@@ -45,9 +56,12 @@ export function BatchImportWorkspace({
 }: BatchImportWorkspaceProps) {
   const spreadsheetInputRef = useRef<HTMLInputElement | null>(null);
   const jsonInputRef = useRef<HTMLInputElement | null>(null);
+  const batchPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [importPreview, setImportPreview] = useState<ImportRowPreview[]>([]);
   const [importFileName, setImportFileName] = useState<string>('');
+  const [pasteText, setPasteText] = useState<string>('');
+  const [matchingPhotos, setMatchingPhotos] = useState(false);
 
   async function processFile(file: File) {
     const ext = file.name.split('.').pop()?.toLowerCase() || '';
@@ -107,6 +121,118 @@ export function BatchImportWorkspace({
     setImportFileName('');
   }
 
+  function handleParsePasteText() {
+    const today = getTodayIso();
+    const expiry = addYearsMinusOneDay(today, 3);
+    const rows = parseBulkThaiRosterText(pasteText, today, expiry, cards);
+    if (rows.length === 0) {
+      onNotify('warning', 'กรุณาวางรายชื่ออย่างน้อย 1 บรรทัดก่อน');
+      return;
+    }
+    setImportPreview(rows);
+    setImportFileName('ข้อความที่วาง (LINE / ข้อความด่วน)');
+    onNotify(
+      'info',
+      `แปลงข้อความสำเร็จ ${rows.length} รายชื่อ — กรุณาตรวจสอบตารางด้านล่างแล้วกดยืนยันนำเข้า`,
+    );
+  }
+
+  async function cropPortraitToDataUrl(file: File): Promise<string> {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = reject;
+        image.src = url;
+      });
+      const tw = 283;
+      const th = 342;
+      const canvas = document.createElement('canvas');
+      canvas.width = tw;
+      canvas.height = th;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Canvas unavailable');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, tw, th);
+      const scale = Math.max(tw / img.width, th / img.height);
+      const dw = img.width * scale;
+      const dh = img.height * scale;
+      const dx = (tw - dw) / 2;
+      // Bias crop slightly toward upper third so volunteer heads stay framed cleanly
+      const dy = Math.min(0, (th - dh) * 0.28);
+      ctx.drawImage(img, dx, dy, dw, dh);
+      return canvas.toDataURL('image/jpeg', 0.9);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  async function handleBatchPhotoFiles(fileList: FileList | null) {
+    if (!fileList || fileList.length === 0) return;
+    if (cards.length === 0) {
+      onNotify('warning', 'ยังไม่มีรายชื่อในทะเบียน กรุณานำเข้ารายชื่อก่อนจับคู่รูปถ่าย');
+      return;
+    }
+    setMatchingPhotos(true);
+    try {
+      const updates: Array<{ id: string; photo: string }> = [];
+      const unmatched: string[] = [];
+
+      for (const file of Array.from(fileList)) {
+        const baseName = file.name.replace(/\.[^.]+$/, '').trim();
+        const arabicBase = toArabicDigits(baseName);
+        const baseDigits = extractDigits(arabicBase);
+
+        let matched =
+          cards.find((c) => {
+            const cidDigits = extractDigits(c.citizenId);
+            return cidDigits.length === 13 && baseDigits.includes(cidDigits);
+          }) ||
+          cards.find((c) => {
+            const noDigits = extractDigits(c.cardNumber);
+            if (!noDigits) return false;
+            const noSlug = toArabicDigits(c.cardNumber).replace(/\//g, '_');
+            const noDash = toArabicDigits(c.cardNumber).replace(/\//g, '-');
+            return (
+              arabicBase.includes(noSlug) ||
+              arabicBase.includes(noDash) ||
+              baseDigits === noDigits ||
+              baseDigits.startsWith(noDigits.slice(0, 4))
+            );
+          }) ||
+          cards.find((c) => {
+            const cleanName = c.fullName.replace(/^(นาย|นางสาว|นาง|ว่าที่ ร\.ต\.|ด\.ช\.|ด\.ญ\.)\s*/u, '').trim();
+            return cleanName.length >= 2 && (baseName.includes(c.fullName) || baseName.includes(cleanName));
+          });
+
+        if (matched) {
+          const cropped = await cropPortraitToDataUrl(file);
+          updates.push({ id: matched.id, photo: cropped });
+        } else {
+          unmatched.push(file.name);
+        }
+      }
+
+      if (updates.length > 0) {
+        onBatchAttachPhotos(updates);
+        onNotify(
+          'success',
+          `จับคู่และปรับสัดส่วนรูปถ่ายอัตโนมัติสำเร็จ ${updates.length} คน${
+            unmatched.length > 0 ? ` (ไม่พบคู่ ${unmatched.length} ไฟล์)` : ''
+          }`,
+        );
+      } else {
+        onNotify(
+          'warning',
+          'ไม่พบไฟล์รูปที่ตรงกับชื่อ-สกุล เลขบัตร หรือเลขที่บัตรในทะเบียน (แนะนำตั้งชื่อไฟล์เป็น ชื่อ-สกุล หรือเลขบัตร 13 หลัก)',
+        );
+      }
+    } finally {
+      setMatchingPhotos(false);
+    }
+  }
+
   const selectedCount = importPreview.filter((r) => r.selected).length;
 
   return (
@@ -144,6 +270,18 @@ export function BatchImportWorkspace({
                 const file = e.target.files?.[0];
                 e.currentTarget.value = '';
                 if (file) void processFile(file);
+              }}
+            />
+            <input
+              ref={batchPhotoInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              style={{ display: 'none' }}
+              onChange={(e) => {
+                const files = e.target.files;
+                void handleBatchPhotoFiles(files);
+                e.currentTarget.value = '';
               }}
             />
 
@@ -195,6 +333,82 @@ export function BatchImportWorkspace({
                 onClick={() => jsonInputRef.current?.click()}
               >
                 กู้คืนจากไฟล์สำรอง JSON
+              </button>
+            </div>
+
+            {/* Quick LINE / Text Roster Paster */}
+            <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 14 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  marginBottom: 6,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <label className="field-label" htmlFor="batch-paste-roster" style={{ margin: 0 }}>
+                  <ClipboardPaste size={13} style={{ verticalAlign: 'text-bottom', marginRight: 4 }} />
+                  วางรายชื่อด่วนจาก LINE / Word (ไม่ต้องทำ Excel)
+                </label>
+                <button
+                  type="button"
+                  className="field-action-link"
+                  onClick={() =>
+                    setPasteText(
+                      '1. นางสาวกัญญา ใจงาม 1-1055-00888-22-3 ศูนย์บริการสาธารณสุข 34\n2. นายมานะ รักชุมชน 1105500999335 อสส. เขตปทุมวัน 0007/2569',
+                    )
+                  }
+                >
+                  วางตัวอย่างข้อความ
+                </button>
+              </div>
+              <textarea
+                id="batch-paste-roster"
+                className="paste-roster-textarea"
+                value={pasteText}
+                onChange={(e) => setPasteText(e.target.value)}
+                placeholder={'1 บรรทัดต่อ 1 คน เช่น\n1. นายสมชาย รักชาติ 1105500888223 ศูนย์บริการสาธารณสุข 12\nหรือก๊อปตารางจาก Excel/LINE มาวางตรงนี้ได้เลย'}
+              />
+              <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-soft btn-sm"
+                  disabled={!pasteText.trim()}
+                  onClick={handleParsePasteText}
+                >
+                  <ClipboardPaste size={13} /> วิเคราะห์ข้อความเป็นรายชื่อ
+                </button>
+                {pasteText && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setPasteText('')}
+                  >
+                    ล้างข้อความ
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Batch Photo Auto-Matcher */}
+            <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 14 }}>
+              <div className="field-label" style={{ marginBottom: 4 }}>
+                อัปโหลดรูปถ่ายจำนวนมาก (ปรับขนาด 24×29 มม. & จับคู่ชื่ออัตโนมัติ)
+              </div>
+              <p style={{ margin: '0 0 8px', fontSize: 12, color: 'var(--ink-muted)' }}>
+                ตั้งชื่อไฟล์รูปเป็นชื่อ-สกุล (เช่น <code>สมชาย ใจดี.jpg</code>), เลขบัตร ปชช. 13 หลัก หรือเลขที่บัตร (เช่น{' '}
+                <code>0001.jpg</code>) แล้วเลือกทั้งหมดพร้อมกันทีเดียว
+              </p>
+              <button
+                type="button"
+                className="btn btn-gold btn-sm"
+                disabled={matchingPhotos || cards.length === 0}
+                onClick={() => batchPhotoInputRef.current?.click()}
+              >
+                <ImagePlus size={14} />{' '}
+                {matchingPhotos ? 'กำลังจับคู่และครอปรูป...' : 'เลือกรูปถ่ายหลายไฟล์เพื่อจับคู่อัตโนมัติ'}
               </button>
             </div>
           </div>

@@ -12,15 +12,18 @@ import {
   FileCheck,
   ImagePlus,
   LayoutGrid,
+  Maximize2,
   Palette,
   PenTool,
   Printer,
   QrCode,
   RotateCcw,
   Save,
+  SearchCheck,
   Shield,
   Sparkles,
   Trash2,
+  Wand2,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -38,6 +41,7 @@ import type {
 } from '../types/card';
 import {
   addYearsMinusOneDay,
+  auditCardText,
   buildCardVerificationQrText,
   extractDigits,
   formatCitizenId,
@@ -71,6 +75,8 @@ interface StudioWorkspaceProps {
     key: K,
     value: CardTemplateConfig[K],
   ) => void;
+  onAutoFixText?: () => void;
+  onInspectQr?: (card: VolunteerCard) => void;
   onPrintSingleCard: (card: VolunteerCard) => void;
   onDownloadCardPng: (card: VolunteerCard) => void;
   onDownloadCardSidePng: (card: VolunteerCard, side: 'front' | 'back') => void;
@@ -96,6 +102,8 @@ export function StudioWorkspace({
   onOpenIssuerSignature,
   onOpenDesigner,
   onPatchTemplate,
+  onAutoFixText,
+  onInspectQr,
   onPrintSingleCard,
   onDownloadCardPng,
   onDownloadCardSidePng,
@@ -109,6 +117,8 @@ export function StudioWorkspace({
   const [previewMode, setPreviewMode] = useState<PreviewMode>('card');
   const [sideFocus, setSideFocus] = useState<CardSideFocus>('both');
   const [previewZoom, setPreviewZoom] = useState(1);
+  const [realSizeMode, setRealSizeMode] = useState(false);
+  const [auditExpanded, setAuditExpanded] = useState(false);
   const [positionDropdownOpen, setPositionDropdownOpen] = useState(false);
   const [showExtraFields, setShowExtraFields] = useState(false);
 
@@ -197,6 +207,11 @@ export function StudioWorkspace({
 
   const hasIssuerName = Boolean((draft.issuerName || settings.issuerName).trim());
   const tpl = settings.template;
+
+  const auditIssues = useMemo(() => auditCardText(draft, settings), [draft, settings]);
+  const auditErrorsCount = auditIssues.filter((i) => i.severity === 'error').length;
+  const auditClass =
+    auditErrorsCount > 0 ? 'has-errors' : auditIssues.length > 0 ? 'has-warnings' : '';
 
   return (
     <div className="studio-grid">
@@ -338,6 +353,77 @@ export function StudioWorkspace({
               {hasIssuerName ? <CheckCircle2 size={11} /> : <Circle size={11} />}
               ผู้ออกบัตร
             </button>
+          </div>
+
+          {/* Live Text & Thai Spelling Guard */}
+          <div className={`audit-guard-card ${auditClass}`} aria-label="ระบบตรวจสอบข้อความและตัวสะกด">
+            <div className="audit-guard-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <SearchCheck
+                  size={15}
+                  color={
+                    auditErrorsCount > 0
+                      ? '#dc2626'
+                      : auditIssues.length > 0
+                        ? '#b45309'
+                        : 'var(--brand-primary)'
+                  }
+                />
+                <span>
+                  {auditIssues.length === 0
+                    ? 'ตรวจอักขระและตัวสะกดหน้า-หลังบัตรครบถ้วน (0 จุดผิด)'
+                    : `พบข้อมูล/ตัวสะกดควรตรวจสอบ ${auditIssues.length} จุด`}
+                </span>
+              </div>
+
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {onAutoFixText && (
+                  <button
+                    type="button"
+                    className="btn btn-soft btn-sm"
+                    style={{ height: 26, padding: '0 8px', fontSize: 11.5 }}
+                    onClick={onAutoFixText}
+                    title="แก้ไขช่องว่างซ้อน สระลอย และคำสะกดผิดทั่วไปบนหน้า/หลังบัตรและแม่แบบอัตโนมัติ"
+                  >
+                    <Wand2 size={12} /> แก้คำสะกดอัตโนมัติ
+                  </button>
+                )}
+                {auditIssues.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ height: 26, padding: '0 8px', fontSize: 11.5 }}
+                    onClick={() => setAuditExpanded((v) => !v)}
+                  >
+                    {auditExpanded ? 'ซ่อนรายละเอียด' : `ดูรายการ (${auditIssues.length})`}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {auditExpanded && auditIssues.length > 0 && (
+              <div className="audit-guard-list">
+                {auditIssues.map((issue) => (
+                  <div key={issue.id} className="audit-issue-row">
+                    <span className={`audit-scope-badge ${issue.scope}`}>
+                      {issue.scope === 'front'
+                        ? 'หน้าบัตร'
+                        : issue.scope === 'back'
+                          ? 'หลังบัตร'
+                          : 'ใบรับรอง'}
+                    </span>
+                    <div>
+                      <strong>{issue.fieldLabel}:</strong> {issue.message}
+                      {issue.suggestion && (
+                        <span style={{ color: 'var(--ink-muted)', marginLeft: 4 }}>
+                          ({issue.suggestion})
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Portrait Photo + Cropper Trigger */}
@@ -915,12 +1001,34 @@ export function StudioWorkspace({
               >
                 <Shield size={13} /> ลายน้ำ
               </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${realSizeMode ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => {
+                  const next = !realSizeMode;
+                  setRealSizeMode(next);
+                  if (next) setPreviewZoom(1);
+                }}
+                title="ล็อกขนาดหน้าจอเท่าขนาดบัตรจริง 8.5 × 5.5 ซม. (100%)"
+              >
+                <Maximize2 size={13} /> 1:1 จริง
+              </button>
+              {onInspectQr && (
+                <button
+                  type="button"
+                  className="btn btn-soft btn-sm"
+                  onClick={() => onInspectQr(effectivePreviewCard)}
+                  title="เปิดสแกนและคัดลอกข้อมูลรหัส QR ของบัตรนี้"
+                >
+                  ตรวจรหัส QR
+                </button>
+              )}
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                 <span style={{ fontSize: 11.5, color: 'var(--ink-muted)', fontWeight: 600 }}>
-                  {Math.round(previewZoom * 100)}%
+                  {realSizeMode ? '1:1 (8.5×5.5 ซม.)' : `${Math.round(previewZoom * 100)}%`}
                 </span>
                 <input
                   type="range"
@@ -928,8 +1036,11 @@ export function StudioWorkspace({
                   min={0.85}
                   max={1.2}
                   step={0.05}
-                  value={previewZoom}
-                  onChange={(e) => setPreviewZoom(Number(e.target.value))}
+                  value={realSizeMode ? 1 : previewZoom}
+                  onChange={(e) => {
+                    setRealSizeMode(false);
+                    setPreviewZoom(Number(e.target.value));
+                  }}
                   style={{ width: 72 }}
                   aria-label="ปรับขนาดการแสดงผลบัตร"
                 />
@@ -945,7 +1056,10 @@ export function StudioWorkspace({
         <div className="preview-canvas-stage">
           {previewMode === 'card' && (
             <>
-              <div className="card-pair-stage" style={{ transform: `scale(${previewZoom})` }}>
+              <div
+                className="card-pair-stage"
+                style={{ transform: `scale(${realSizeMode ? 1 : previewZoom})` }}
+              >
                 <div className={`card-stage-item ${sideFocus === 'back' ? 'dimmed' : ''}`}>
                   <span className="card-stage-caption">ด้านหน้า (Front · 8.5 × 5.5 ซม.)</span>
                   <div className="card-shadow-frame">

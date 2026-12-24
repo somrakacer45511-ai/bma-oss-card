@@ -5,7 +5,12 @@ import {
   DEFAULT_TEMPLATE_CONFIG,
   createDemoCards,
 } from '../data/seedCards';
-import type { AppSettings, StorageStats, VolunteerCard } from '../types/card';
+import type {
+  AppSettings,
+  SavedTemplateProfile,
+  StorageStats,
+  VolunteerCard,
+} from '../types/card';
 import { formatCitizenId, parseCardDateToIso } from './thaiFormat';
 
 const IDB_NAME = 'bma-oss-card-studio-db';
@@ -14,6 +19,7 @@ const STORE_CARDS = 'cards';
 const STORE_META = 'meta';
 
 const SETTINGS_KEY = 'bma-oss-settings-v1';
+const SAVED_PROFILES_KEY = 'bma-oss-saved-profiles-v1';
 const INITIALIZED_KEY = 'bma-oss-initialized-v1';
 const LOCAL_MIRROR_KEY = 'bma-oss-cards-mirror-v1';
 
@@ -177,6 +183,35 @@ export function loadSettings(): AppSettings {
 export function saveSettings(settings: AppSettings): boolean {
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadSavedTemplateProfiles(): SavedTemplateProfile[] {
+  try {
+    const raw = localStorage.getItem(SAVED_PROFILES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is SavedTemplateProfile => Boolean(item && typeof item === 'object' && item.id && item.name))
+      .map((item) => ({
+        ...item,
+        template: {
+          ...DEFAULT_TEMPLATE_CONFIG,
+          ...(item.template || {}),
+        },
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export function saveSavedTemplateProfiles(profiles: SavedTemplateProfile[]): boolean {
+  try {
+    localStorage.setItem(SAVED_PROFILES_KEY, JSON.stringify(profiles));
     return true;
   } catch {
     return false;

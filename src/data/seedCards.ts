@@ -2,6 +2,7 @@ import type {
   AppSettings,
   CardAccentColor,
   CardTemplateConfig,
+  CertFrameColor,
   VolunteerCard,
 } from '../types/card';
 import { addYearsMinusOneDay, getTodayIso } from '../utils/thaiFormat';
@@ -45,6 +46,47 @@ export const ACCENT_COLOR_TOKENS: Record<
     primary: '#7c5c10',
     secondary: '#9c781d',
     gold: '#b8962e',
+  },
+};
+
+export const CERT_FRAME_COLORS: Record<
+  CertFrameColor,
+  { label: string; primary: string; inner: string; accent: string; titleColor: string }
+> = {
+  gold: {
+    label: 'ทองคำไทยโบราณ',
+    primary: '#b48a18',
+    inner: '#8c6709',
+    accent: '#d6ab35',
+    titleColor: '#7a5907',
+  },
+  bronze: {
+    label: 'สัมฤทธิ์โบราณ',
+    primary: '#8e5a24',
+    inner: '#693f14',
+    accent: '#b47a3c',
+    titleColor: '#5c3610',
+  },
+  emerald: {
+    label: 'เขียวมรกต-ทอง กทม.',
+    primary: '#095236',
+    inner: '#b8962e',
+    accent: '#15724c',
+    titleColor: '#095236',
+  },
+  navy: {
+    label: 'กรมท่าพิธีการ',
+    primary: '#163a5f',
+    inner: '#a38225',
+    accent: '#235383',
+    titleColor: '#163a5f',
+  },
+  slate: {
+    label: 'ดำเทาทางการ',
+    primary: '#1e293b',
+    inner: '#475569',
+    accent: '#64748b',
+    titleColor: '#1e293b',
   },
 };
 
@@ -95,6 +137,11 @@ export const DEFAULT_TEMPLATE_CONFIG: CardTemplateConfig = {
   certWishLine2: 'เพื่อปฏิบัติตนให้เป็นประโยชน์ต่อกรุงเทพมหานครโดยสุจริตสืบไป',
   certFootnote:
     '*ใบรับรองนี้ให้ไว้เพื่อเป็นหลักฐานว่าได้ผ่านการฝึกอบรมเท่านั้น ไม่มีผลผูกพันทางกฎหมาย',
+  certFrameStyle: 'kanok-ornate',
+  certFrameColor: 'gold',
+  certWatermark: false,
+  certFontScale: 1,
+  certShowCardNumber: false,
 };
 
 export interface CardStylePreset {
@@ -108,7 +155,7 @@ export const CARD_STYLE_PRESETS: CardStylePreset[] = [
   {
     id: 'official-classic',
     name: 'มาตรฐานต้นฉบับ กทม.',
-    description: 'พื้นขาว-ดำราชการ เส้นประ ฟอนต์ THSarabunIT9 ตามแบบเดิม',
+    description: 'พื้นขาว-ดำราชการ เส้นประ ฟอนต์ THSarabunIT9 ใบรับรองลายกนกทอง',
     patch: {
       visualTheme: 'classic',
       themeAccent: 'emerald',
@@ -122,12 +169,15 @@ export const CARD_STYLE_PRESETS: CardStylePreset[] = [
       cardFont: 'THSarabunIT9',
       numeralStyle: 'thai',
       fontScale: 1,
+      certFrameStyle: 'kanok-ornate',
+      certFrameColor: 'gold',
+      certWatermark: false,
     },
   },
   {
     id: 'formal-qr',
     name: 'ทางการ + QR ตรวจสอบ',
-    description: 'แถบหัวเขียวมรกต-เส้นทอง ตราคู่หัวเรื่อง พร้อม QR Code ยืนยันตัวตน',
+    description: 'แถบหัวเขียวมรกต-เส้นทอง พร้อม QR Code และใบรับรองกนกเขียวมรกต',
     patch: {
       visualTheme: 'emerald-header',
       themeAccent: 'emerald',
@@ -142,12 +192,15 @@ export const CARD_STYLE_PRESETS: CardStylePreset[] = [
       cardFont: 'THSarabunIT9',
       numeralStyle: 'thai',
       fontScale: 1,
+      certFrameStyle: 'kanok-classic',
+      certFrameColor: 'emerald',
+      certWatermark: true,
     },
   },
   {
     id: 'ceremonial-double',
     name: 'พิธีการกรอบคู่ + ลายน้ำ',
-    description: 'กรอบคู่สองชั้นเขียวมรกต-ทอง ภาพขอบมน และลายน้ำป้องกันปลอมแปลง',
+    description: 'กรอบคู่สองชั้นเขียวมรกต-ทอง ภาพขอบมน และใบรับรองลายประจำยามไทย',
     patch: {
       visualTheme: 'emerald-double',
       themeAccent: 'emerald',
@@ -159,6 +212,9 @@ export const CARD_STYLE_PRESETS: CardStylePreset[] = [
       showDottedGuides: true,
       photoShape: 'rounded',
       fontScale: 1,
+      certFrameStyle: 'prajamyam',
+      certFrameColor: 'gold',
+      certWatermark: true,
     },
   },
 ];

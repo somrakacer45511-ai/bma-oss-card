@@ -1,6 +1,7 @@
 import QRCode from 'qrcode';
 import {
   ACCENT_COLOR_TOKENS,
+  CERT_FRAME_COLORS,
   DEFAULT_LOGO_SRC,
   resolveCardWithSettings,
 } from '../data/seedCards';
@@ -12,6 +13,12 @@ import {
   formatFullThaiCertDate,
   formatShortThaiCardDate,
 } from './thaiFormat';
+import {
+  getCertCornerSvgMarkup,
+  getCertDividerSvgMarkup,
+  getCertSideSwirlSvgMarkup,
+  svgMarkupToDataUrl,
+} from './thaiOrnaments';
 
 function sanitizeFileName(name: string, fallback = 'document'): string {
   return name.replace(/[\\/:*?"<>|]+/g, '-').trim() || fallback;
@@ -83,107 +90,6 @@ function fitText(
   }
 }
 
-function drawGoldKanokCorner(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  sx: number,
-  sy: number,
-  goldColor: string,
-): void {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(sx, sy);
-
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(116, 0);
-  ctx.lineTo(116, 36);
-  ctx.quadraticCurveTo(36, 36, 36, 116);
-  ctx.lineTo(0, 116);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.strokeStyle = goldColor;
-  ctx.fillStyle = goldColor;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-
-  ctx.lineWidth = 2.6;
-  ctx.beginPath();
-  ctx.moveTo(8, 112);
-  ctx.quadraticCurveTo(10, 20, 112, 8);
-  ctx.stroke();
-
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.moveTo(22, 112);
-  ctx.quadraticCurveTo(26, 36, 112, 22);
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.moveTo(14, 14);
-  ctx.quadraticCurveTo(46, 18, 62, 34);
-  ctx.quadraticCurveTo(38, 42, 14, 14);
-  ctx.fill();
-
-  ctx.beginPath();
-  ctx.moveTo(14, 14);
-  ctx.quadraticCurveTo(18, 46, 34, 62);
-  ctx.quadraticCurveTo(42, 38, 14, 14);
-  ctx.fill();
-
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(46, 46, 8, 0, Math.PI * 1.5);
-  ctx.stroke();
-
-  ctx.restore();
-}
-
-function drawHorizontalDivider(
-  ctx: CanvasRenderingContext2D,
-  width: number,
-  y: number,
-  goldColor: string,
-): void {
-  ctx.save();
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(width / 2 - 58, y - 12, 116, 24);
-
-  ctx.strokeStyle = goldColor;
-  ctx.fillStyle = goldColor;
-  ctx.lineWidth = 1.5;
-
-  ctx.beginPath();
-  ctx.moveTo(width / 2 - 52, y);
-  ctx.quadraticCurveTo(width / 2 - 34, y - 9, width / 2 - 18, y);
-  ctx.quadraticCurveTo(width / 2 - 34, y + 9, width / 2 - 52, y);
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.moveTo(width / 2 + 52, y);
-  ctx.quadraticCurveTo(width / 2 + 34, y - 9, width / 2 + 18, y);
-  ctx.quadraticCurveTo(width / 2 + 34, y + 9, width / 2 + 52, y);
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.moveTo(width / 2, y - 10);
-  ctx.lineTo(width / 2 + 17, y);
-  ctx.lineTo(width / 2, y + 10);
-  ctx.lineTo(width / 2 - 17, y);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.beginPath();
-  ctx.arc(width / 2 - 34, y, 2.6, 0, Math.PI * 2);
-  ctx.arc(width / 2 + 34, y, 2.6, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.restore();
-}
-
 export async function renderCertificatePngBlob(
   card: VolunteerCard,
   settings: AppSettings,
@@ -192,7 +98,9 @@ export async function renderCertificatePngBlob(
   const resolved = resolveCardWithSettings(card, settings);
   const tpl = settings.template;
   const f = tpl.cardFont;
-  const accent = ACCENT_COLOR_TOKENS[tpl.themeAccent || 'emerald'] || ACCENT_COLOR_TOKENS.emerald;
+  const frameStyle = tpl.certFrameStyle || 'kanok-ornate';
+  const frameColor = CERT_FRAME_COLORS[tpl.certFrameColor || 'gold'] || CERT_FRAME_COLORS.gold;
+  const cfs = tpl.certFontScale ?? 1;
 
   const width = 1123;
   const height = 794;
@@ -219,6 +127,16 @@ export async function renderCertificatePngBlob(
     }
   }
 
+  const [cornerImg, dividerImg, sideSwirlImg] = await Promise.all([
+    loadImage(svgMarkupToDataUrl(getCertCornerSvgMarkup(frameStyle, frameColor.primary))).catch(
+      () => null,
+    ),
+    loadImage(svgMarkupToDataUrl(getCertDividerSvgMarkup(frameStyle, frameColor.primary))).catch(
+      () => null,
+    ),
+    loadImage(svgMarkupToDataUrl(getCertSideSwirlSvgMarkup(frameColor.primary))).catch(() => null),
+  ]);
+
   const canvas = document.createElement('canvas');
   canvas.width = width * scale;
   canvas.height = height * scale;
@@ -230,32 +148,72 @@ export async function renderCertificatePngBlob(
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, width, height);
 
-  ctx.strokeStyle = accent.gold;
-  ctx.lineWidth = 2.4;
-  ctx.strokeRect(22, 22, width - 44, height - 44);
-  ctx.lineWidth = 1;
-  ctx.strokeRect(32, 32, width - 64, height - 64);
+  if (tpl.certWatermark && logoImg) {
+    ctx.save();
+    ctx.globalAlpha = 0.055;
+    const wmSize = 370;
+    ctx.drawImage(logoImg, (width - wmSize) / 2, height * 0.52 - wmSize / 2, wmSize, wmSize);
+    ctx.restore();
+  }
 
-  drawHorizontalDivider(ctx, width, 27, accent.gold);
-  drawHorizontalDivider(ctx, width, height - 27, accent.gold);
+  // Double frame matching OfficialCertificatePreview & Print Window
+  ctx.strokeStyle = frameColor.primary;
+  ctx.lineWidth = 2.6;
+  ctx.strokeRect(21, 21, width - 42, height - 42);
+  ctx.strokeStyle = frameColor.inner;
+  ctx.lineWidth = 1.1;
+  ctx.strokeRect(31, 31, width - 62, height - 62);
 
-  drawGoldKanokCorner(ctx, 16, 16, 1, 1, accent.gold);
-  drawGoldKanokCorner(ctx, width - 16, 16, -1, 1, accent.gold);
-  drawGoldKanokCorner(ctx, 16, height - 16, 1, -1, accent.gold);
-  drawGoldKanokCorner(ctx, width - 16, height - 16, -1, -1, accent.gold);
+  // Thai Kanok 4 corners
+  if (cornerImg) {
+    const cSize = 175;
+    const cOff = 6;
+    const drawCorner = (tx: number, ty: number, sx: number, sy: number) => {
+      ctx.save();
+      ctx.translate(tx, ty);
+      ctx.scale(sx, sy);
+      ctx.drawImage(cornerImg, 0, 0, cSize, cSize);
+      ctx.restore();
+    };
+    drawCorner(cOff, cOff, 1, 1);
+    drawCorner(width - cOff, cOff, -1, 1);
+    drawCorner(cOff, height - cOff, 1, -1);
+    drawCorner(width - cOff, height - cOff, -1, -1);
+  }
 
-  ctx.strokeStyle = accent.gold;
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.moveTo(46, 150);
-  ctx.lineTo(46, height - 150);
-  ctx.moveTo(width - 46, 150);
-  ctx.lineTo(width - 46, height - 150);
-  ctx.stroke();
+  // Top & Bottom Kanok center dividers
+  if (dividerImg) {
+    const divW = 718;
+    const divH = 47;
+    const divX = (width - divW) / 2;
+    ctx.drawImage(dividerImg, divX, 7.3, divW, divH);
+    ctx.save();
+    ctx.translate(0, height - 7.3);
+    ctx.scale(1, -1);
+    ctx.drawImage(dividerImg, divX, 0, divW, divH);
+    ctx.restore();
+  }
+
+  // Left & Right side swirls
+  if (sideSwirlImg) {
+    const sw = 26;
+    const sh = 63;
+    ctx.drawImage(sideSwirlImg, 13, (height - sh) / 2, sw, sh);
+    ctx.save();
+    ctx.translate(width - 13, (height - sh) / 2);
+    ctx.scale(-1, 1);
+    ctx.drawImage(sideSwirlImg, 0, 0, sw, sh);
+    ctx.restore();
+  }
 
   if (logoImg) {
-    ctx.drawImage(logoImg, (width - 108) / 2, 54, 108, 108);
+    ctx.drawImage(logoImg, (width - 96) / 2, 54, 96, 96);
   }
+
+  const titleColor =
+    tpl.certFrameColor === 'emerald' || tpl.certFrameColor === 'navy'
+      ? frameColor.titleColor
+      : '#1a1a1a';
 
   const drawCentered = (
     text: string,
@@ -264,68 +222,79 @@ export async function renderCertificatePngBlob(
     weight: 400 | 700,
     maxWidth: number,
     minSize = 16,
+    color = '#1a1a1a',
   ) => {
-    ctx.fillStyle = '#1a1a1a';
+    if (!text) return;
+    ctx.fillStyle = color;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    fitText(ctx, text, weight, size, maxWidth, minSize, f);
+    fitText(ctx, text, weight, Math.round(size * cfs), maxWidth, minSize, f);
     ctx.fillText(text, width / 2, y);
   };
 
-  drawCentered(tpl.certOrgTitle, 192, 40, 700, 980, 26);
-  drawCentered('ขอรับรองว่า', 240, 31, 400, 600);
-  drawCentered(resolved.fullName || 'ชื่อ - นามสกุล', 294, 38, 700, 780, 24);
-  drawCentered('ได้ผ่านการฝึกอบรม', 346, 31, 400, 600);
-  drawCentered(tpl.certCourseLine1, 396, 32, 700, 920, 22);
-  drawCentered(tpl.certCourseLine2, 430, 32, 700, 860, 22);
-  drawCentered(tpl.certWishLine1, 482, 28, 400, 900, 20);
-  drawCentered(tpl.certWishLine2, 512, 28, 400, 900, 20);
+  drawCentered(tpl.certOrgTitle, 184, 38.5, 700, 960, 24, titleColor);
+  drawCentered('ขอรับรองว่า', 232, 31, 400, 620);
+  drawCentered(resolved.fullName || 'ชื่อ - นามสกุล', 284, 37, 700, 820, 22);
+  drawCentered('ได้ผ่านการฝึกอบรม', 334, 30, 400, 620);
+  drawCentered(tpl.certCourseLine1, 382, 30.5, 700, 900, 21);
+  drawCentered(tpl.certCourseLine2, 416, 30.5, 700, 860, 21);
+  drawCentered(tpl.certWishLine1, 466, 27, 400, 900, 19);
+  drawCentered(tpl.certWishLine2, 496, 27, 400, 900, 19);
 
   const dateText = `มอบไว้ ณ วันที่ ${formatFullThaiCertDate(resolved.issueDate, tpl.numeralStyle)}`;
   ctx.fillStyle = '#1a1a1a';
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
-  fitText(ctx, dateText, 400, 25, 620, 18, f);
-  ctx.fillText(dateText, width - 190, 574);
+  fitText(ctx, dateText, 400, Math.round(25 * cfs), 620, 17, f);
+  ctx.fillText(dateText, width - 190, 558);
 
   const signX = width - 315;
   if (sigImg) {
-    const ratio = Math.min(150 / sigImg.width, 52 / sigImg.height);
+    const ratio = Math.min(150 / sigImg.width, 50 / sigImg.height);
     const sw = sigImg.width * ratio;
     const sh = sigImg.height * ratio;
-    ctx.drawImage(sigImg, signX - sw / 2, 594 - sh / 2, sw, sh);
+    ctx.drawImage(sigImg, signX - sw / 2, 578 - sh / 2, sw, sh);
   }
 
   ctx.textAlign = 'center';
-  setFont(ctx, 400, 23, f);
-  ctx.fillText('................................................', signX, 624);
+  setFont(ctx, 400, 22, f);
+  ctx.fillText('................................................', signX, 608);
 
   const lineWidth = 320;
   ctx.save();
   if (resolved.issuerName) {
-    fitText(ctx, resolved.issuerName, 400, 24, lineWidth - 36, 17, f);
-    ctx.fillText(resolved.issuerName, signX, 655);
+    fitText(ctx, resolved.issuerName, 400, Math.round(23.5 * cfs), lineWidth - 36, 16, f);
+    ctx.fillText(resolved.issuerName, signX, 639);
   }
   ctx.strokeStyle = '#1a1a1a';
   ctx.lineWidth = 1.4;
   ctx.setLineDash([2, 3]);
   ctx.beginPath();
-  ctx.moveTo(signX - lineWidth / 2 + 12, 666);
-  ctx.lineTo(signX + lineWidth / 2 - 12, 666);
+  ctx.moveTo(signX - lineWidth / 2 + 12, 650);
+  ctx.lineTo(signX + lineWidth / 2 - 12, 650);
   ctx.stroke();
   ctx.setLineDash([]);
-  setFont(ctx, 400, 24, f);
-  ctx.fillText('(', signX - lineWidth / 2, 656);
-  ctx.fillText(')', signX + lineWidth / 2, 656);
+  setFont(ctx, 400, Math.round(23.5 * cfs), f);
+  ctx.fillText('(', signX - lineWidth / 2, 640);
+  ctx.fillText(')', signX + lineWidth / 2, 640);
   ctx.restore();
 
   ctx.textAlign = 'center';
-  fitText(ctx, resolved.issuerPosition, 700, 24, 520, 17, f);
-  ctx.fillText(resolved.issuerPosition, signX, 692);
+  fitText(ctx, resolved.issuerPosition, 700, Math.round(23.5 * cfs), 520, 16, f);
+  ctx.fillText(resolved.issuerPosition, signX, 676);
 
   ctx.textAlign = 'left';
-  setFont(ctx, 400, 17, f);
-  ctx.fillText(tpl.certFootnote, 78, height - 58);
+  ctx.fillStyle = '#334155';
+  fitText(ctx, tpl.certFootnote, 400, 15.5, 445, 11.5, f);
+  ctx.fillText(tpl.certFootnote, 94, height - 42);
+
+  if (tpl.certShowCardNumber && resolved.cardNumber) {
+    const badge = `${tpl.labelCardNumber} ${formatCardNumberDisplay(resolved.cardNumber, tpl.numeralStyle)}`;
+    ctx.textAlign = 'right';
+    ctx.fillStyle = frameColor.inner;
+    setFont(ctx, 700, 17, f);
+    ctx.fillText(badge, width - 94, 46);
+  }
 
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
@@ -492,6 +461,7 @@ function drawFrontCardOnCanvas(
   }
 
   // Bottom Meta Block (Fixed clean coordinates safely above card bottom y=650)
+  const leftMetaMaxW = 540;
   ctx.fillStyle = '#000000';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
@@ -499,7 +469,7 @@ function drawFrontCardOnCanvas(
   ctx.fillText(tpl.labelCardNumber, fx + 44, fy + 480);
   const numLabelW = ctx.measureText(tpl.labelCardNumber).width;
   const numText = formatCardNumberDisplay(resolved.cardNumber, tpl.numeralStyle) || '..........';
-  setFont(ctx, 700, Math.round(31 * fs), f);
+  fitText(ctx, numText, 700, Math.round(31 * fs), leftMetaMaxW - numLabelW - 20, 19, f);
   const numX = fx + 44 + numLabelW + 14;
   ctx.fillText(numText, numX, fy + 480);
   if (tpl.showDottedGuides) {
@@ -514,14 +484,13 @@ function drawFrontCardOnCanvas(
     ctx.setLineDash([]);
   }
 
-  setFont(ctx, 400, Math.round(27 * fs), f);
+  fitText(ctx, tpl.frontDepartment, 400, Math.round(27 * fs), leftMetaMaxW, 18, f);
   ctx.fillText(tpl.frontDepartment, fx + 44, fy + 520);
-  ctx.fillText(
-    card.issuingOffice || tpl.frontSubDepartment || resolved.issuingOffice,
-    fx + 44,
-    fy + 558,
-  );
+  const officeSub = card.issuingOffice || tpl.frontSubDepartment || resolved.issuingOffice;
+  fitText(ctx, officeSub, 400, Math.round(27 * fs), leftMetaMaxW, 18, f);
+  ctx.fillText(officeSub, fx + 44, fy + 558);
 
+  setFont(ctx, 400, Math.round(27 * fs), f);
   ctx.fillText(tpl.labelIssueDate, fx + 44, fy + 600);
   const issueLblW = ctx.measureText(tpl.labelIssueDate).width;
   const issueVal =
@@ -529,7 +498,7 @@ function drawFrontCardOnCanvas(
       numeralStyle: tpl.numeralStyle,
       withPeriod: tpl.shortMonthPeriod,
     }) || '..........';
-  setFont(ctx, 700, Math.round(31 * fs), f);
+  fitText(ctx, issueVal, 700, Math.round(31 * fs), 240, 19, f);
   const issueX = fx + 44 + issueLblW + 14;
   ctx.fillText(issueVal, issueX, fy + 600);
   if (tpl.showDottedGuides) {
@@ -550,7 +519,7 @@ function drawFrontCardOnCanvas(
       numeralStyle: tpl.numeralStyle,
       withPeriod: tpl.shortMonthPeriod,
     }) || '............';
-  setFont(ctx, 700, Math.round(31 * fs), f);
+  fitText(ctx, expText, 700, Math.round(31 * fs), 220, 19, f);
   ctx.fillText(expText, fx + cardW - 44, fy + 600);
   const expValW = Math.max(130, ctx.measureText(expText).width + 12);
   if (tpl.showDottedGuides) {
@@ -650,14 +619,12 @@ function drawBackCardOnCanvas(
   const rw = cardW - 378;
   const rCenter = rx + rw / 2;
 
-  setFont(ctx, 700, Math.round(31 * fs), f);
+  fitText(ctx, tpl.backCitizenLabel, 700, Math.round(31 * fs), rw, 18, f);
   ctx.fillText(tpl.backCitizenLabel, rCenter, by + 54 + topOffset);
-  setFont(ctx, 400, Math.round(32 * fs), f);
-  ctx.fillText(
-    formatDigitsByStyle(resolved.citizenId, tpl.numeralStyle) || '_ _ _ _ _ _ _ _ _ _ _ _ _',
-    rCenter,
-    by + 94 + topOffset,
-  );
+  const cidDisplay =
+    formatDigitsByStyle(resolved.citizenId, tpl.numeralStyle) || '_ _ _ _ _ _ _ _ _ _ _ _ _';
+  fitText(ctx, cidDisplay, 400, Math.round(32 * fs), rw - 20, 19, f);
+  ctx.fillText(cidDisplay, rCenter, by + 94 + topOffset);
   if (tpl.showDottedGuides) {
     ctx.strokeStyle = '#334155';
     ctx.setLineDash([2, 3]);
@@ -681,7 +648,7 @@ function drawBackCardOnCanvas(
     const lblW = ctx.measureText(label).width;
     const valX = rx + lblW + 12;
     const valMaxW = rw - (lblW + 16);
-    fitText(ctx, value, 400, Math.round((extraCount >= 2 ? 29 : 31) * fs), valMaxW, 19, f);
+    fitText(ctx, value, 400, Math.round((extraCount >= 2 ? 29 : 31) * fs), valMaxW, 16, f);
     ctx.fillText(value, valX, rowY);
     if (tpl.showDottedGuides) {
       ctx.strokeStyle = '#334155';
@@ -961,28 +928,6 @@ function escapeHtml(input: string): string {
     .replace(/"/g, '&quot;');
 }
 
-function makeVectorCornerSvg(gold: string): string {
-  return `<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
-  <path d="M0 0 L114 0 L114 34 Q34 34 34 114 L0 114 Z" fill="#ffffff"/>
-  <path d="M8 112 Q10 20 112 8" fill="none" stroke="${gold}" stroke-width="2.5" stroke-linecap="round"/>
-  <path d="M20 112 Q24 34 112 20" fill="none" stroke="${gold}" stroke-width="1.4" stroke-linecap="round"/>
-  <path d="M12 12 Q46 16 62 34 Q36 40 12 12 Z" fill="${gold}"/>
-  <path d="M12 12 Q16 46 34 62 Q40 36 12 12 Z" fill="${gold}"/>
-  <path d="M40 40 A8 8 0 1 1 32 48" fill="none" stroke="${gold}" stroke-width="2" stroke-linecap="round"/>
-</svg>`;
-}
-
-function makeVectorDividerSvg(gold: string): string {
-  return `<svg viewBox="0 0 600 26" xmlns="http://www.w3.org/2000/svg">
-  <rect x="242" y="2" width="116" height="22" fill="#ffffff" rx="6"/>
-  <path d="M248 13 Q265 4 282 13 Q265 22 248 13 Z" fill="none" stroke="${gold}" stroke-width="1.5"/>
-  <path d="M352 13 Q335 4 318 13 Q335 22 352 13 Z" fill="none" stroke="${gold}" stroke-width="1.5"/>
-  <polygon points="300,3 317,13 300,23 283,13" fill="${gold}"/>
-  <circle cx="266" cy="13" r="2.6" fill="${gold}"/>
-  <circle cx="334" cy="13" r="2.6" fill="${gold}"/>
-</svg>`;
-}
-
 export function printCertificatesWindow(
   cards: VolunteerCard[],
   settings: AppSettings,
@@ -995,7 +940,9 @@ export function printCertificatesWindow(
   }
 
   const tpl = settings.template;
-  const accent = ACCENT_COLOR_TOKENS[tpl.themeAccent || 'emerald'] || ACCENT_COLOR_TOKENS.emerald;
+  const frameStyle = tpl.certFrameStyle || 'kanok-ornate';
+  const frameColor = CERT_FRAME_COLORS[tpl.certFrameColor || 'gold'] || CERT_FRAME_COLORS.gold;
+  const cfs = tpl.certFontScale ?? 1;
   const origin = window.location.origin;
   const fontUrl = new URL('/fonts/THSarabunIT9.ttf', origin).href;
   const sarabun400ThUrl = new URL('/fonts/sarabun-thai-400-normal.woff2', origin).href;
@@ -1006,8 +953,13 @@ export function printCertificatesWindow(
       : "'THSarabunIT9', 'Sarabun', sans-serif";
   const logoSrc = settings.logoSrc || DEFAULT_LOGO_SRC;
   const logoUrl = logoSrc.startsWith('/') ? new URL(logoSrc, origin).href : logoSrc;
-  const cornerSvg = makeVectorCornerSvg(accent.gold);
-  const dividerSvg = makeVectorDividerSvg(accent.gold);
+  const cornerSvg = getCertCornerSvgMarkup(frameStyle, frameColor.primary);
+  const dividerSvg = getCertDividerSvgMarkup(frameStyle, frameColor.primary);
+  const sideSwirlSvg = getCertSideSwirlSvgMarkup(frameColor.primary);
+  const titleColor =
+    tpl.certFrameColor === 'emerald' || tpl.certFrameColor === 'navy'
+      ? frameColor.titleColor
+      : '#1a1a1a';
 
   const pagesHtml = cards
     .map((rawCard) => {
@@ -1016,9 +968,19 @@ export function printCertificatesWindow(
         settings.calibration.showSignatureOnCert && card.issuerSignature
           ? `<img class="cert-sig-img" src="${card.issuerSignature}" alt="" />`
           : '';
+      const watermarkHtml = tpl.certWatermark
+        ? `<img class="cert-watermark" src="${logoUrl}" alt="" />`
+        : '';
+      const badgeHtml =
+        tpl.certShowCardNumber && card.cardNumber
+          ? `<div class="cert-card-no">${escapeHtml(tpl.labelCardNumber)} ${escapeHtml(
+              formatCardNumberDisplay(card.cardNumber, tpl.numeralStyle),
+            )}</div>`
+          : '';
 
       return `
       <div class="cert-page">
+        ${watermarkHtml}
         <div class="cert-frame-outer"></div>
         <div class="cert-frame-inner"></div>
         <div class="cert-corner tl">${cornerSvg}</div>
@@ -1027,6 +989,8 @@ export function printCertificatesWindow(
         <div class="cert-corner br">${cornerSvg}</div>
         <div class="cert-divider top">${dividerSvg}</div>
         <div class="cert-divider bottom">${dividerSvg}</div>
+        <div class="cert-side left">${sideSwirlSvg}</div>
+        <div class="cert-side right">${sideSwirlSvg}</div>
         <img class="cert-logo" src="${logoUrl}" alt="ตรา กทม." />
         <div class="cert-org">${escapeHtml(tpl.certOrgTitle)}</div>
         <div class="cert-certify">ขอรับรองว่า</div>
@@ -1050,6 +1014,7 @@ export function printCertificatesWindow(
           </div>
         </div>
         <div class="cert-note">${escapeHtml(tpl.certFootnote)}</div>
+        ${badgeHtml}
       </div>`;
     })
     .join('');
@@ -1101,7 +1066,7 @@ export function printCertificatesWindow(
     width: 297mm;
     height: 210mm;
     box-sizing: border-box;
-    padding: 13mm 16mm 12.5mm;
+    padding: 13.8mm 19mm 15mm;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1114,55 +1079,85 @@ export function printCertificatesWindow(
     break-after: page;
   }
   .cert-page:last-child { page-break-after: auto; break-after: auto; }
+  .cert-watermark {
+    position: absolute;
+    top: 52%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 100mm;
+    height: 100mm;
+    object-fit: contain;
+    opacity: 0.055;
+    z-index: 1;
+    pointer-events: none;
+  }
   .cert-frame-outer {
     position: absolute;
-    inset: 6mm;
-    border: 2pt solid ${accent.gold};
+    inset: 5.6mm;
+    border: 2pt solid ${frameColor.primary};
+    z-index: 2;
     pointer-events: none;
   }
   .cert-frame-inner {
     position: absolute;
-    inset: 8.5mm;
-    border: 0.75pt solid ${accent.gold};
+    inset: 8.3mm;
+    border: 0.8pt solid ${frameColor.inner};
+    z-index: 2;
     pointer-events: none;
   }
   .cert-corner {
     position: absolute;
-    width: 38mm;
-    height: 38mm;
+    width: 46mm;
+    height: 46mm;
+    z-index: 3;
     pointer-events: none;
   }
   .cert-corner svg { width: 100%; height: 100%; display: block; }
-  .cert-corner.tl { top: 4.5mm; left: 4.5mm; }
-  .cert-corner.tr { top: 4.5mm; right: 4.5mm; transform: scaleX(-1); }
-  .cert-corner.bl { bottom: 4.5mm; left: 4.5mm; transform: scaleY(-1); }
-  .cert-corner.br { bottom: 4.5mm; right: 4.5mm; transform: scale(-1, -1); }
+  .cert-corner.tl { top: 1.6mm; left: 1.6mm; }
+  .cert-corner.tr { top: 1.6mm; right: 1.6mm; transform: scaleX(-1); }
+  .cert-corner.bl { bottom: 1.6mm; left: 1.6mm; transform: scaleY(-1); }
+  .cert-corner.br { bottom: 1.6mm; right: 1.6mm; transform: scale(-1, -1); }
   .cert-divider {
     position: absolute;
-    left: 42mm;
-    right: 42mm;
-    height: 8mm;
+    left: 53.5mm;
+    right: 53.5mm;
+    width: 190mm;
+    height: 12.5mm;
+    z-index: 3;
     pointer-events: none;
   }
   .cert-divider svg { width: 100%; height: 100%; display: block; }
-  .cert-divider.top { top: 3.2mm; }
-  .cert-divider.bottom { bottom: 3.2mm; transform: scaleY(-1); }
-  .cert-logo { width: 28mm; height: 28mm; object-fit: contain; margin-bottom: 1mm; position: relative; z-index: 2; }
-  .cert-org { font-size: 35pt; font-weight: 700; text-align: center; line-height: 1.1; white-space: nowrap; }
-  .cert-certify { font-size: 25pt; margin-top: 1mm; }
-  .cert-name { font-size: 30pt; font-weight: 700; margin-top: 1.5mm; }
-  .cert-trained { font-size: 25pt; margin-top: 1.5mm; }
-  .cert-course { font-size: 25pt; font-weight: 700; text-align: center; line-height: 1.15; margin-top: 1mm; }
-  .cert-wish { font-size: 23pt; text-align: center; line-height: 1.15; margin-top: 0.5mm; }
-  .cert-date { width: 100%; text-align: right; font-size: 25pt; padding-right: 36mm; margin-top: 1.5mm; }
-  .cert-sig-wrap { width: 100%; display: flex; justify-content: flex-end; padding-right: 15mm; margin-top: 0.5mm; }
+  .cert-divider.top { top: 1.9mm; }
+  .cert-divider.bottom { bottom: 1.9mm; transform: scaleY(-1); }
+  .cert-side {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 7mm;
+    height: 16.6mm;
+    z-index: 3;
+    pointer-events: none;
+  }
+  .cert-side svg { width: 100%; height: 100%; display: block; }
+  .cert-side.left { left: 3.5mm; }
+  .cert-side.right { right: 3.5mm; transform: translateY(-50%) scaleX(-1); }
+  .cert-logo { width: 25.5mm; height: 25.5mm; object-fit: contain; margin-bottom: 0.6mm; position: relative; z-index: 4; }
+  .cert-org { font-size: ${Math.round(33 * cfs * 10) / 10}pt; font-weight: 700; text-align: center; line-height: 1.28; white-space: nowrap; color: ${titleColor}; position: relative; z-index: 4; }
+  .cert-certify { font-size: ${Math.round(24 * cfs * 10) / 10}pt; line-height: 1.28; margin-top: 0.5mm; position: relative; z-index: 4; }
+  .cert-name { font-size: ${Math.round(29 * cfs * 10) / 10}pt; font-weight: 700; line-height: 1.3; margin-top: 0.8mm; position: relative; z-index: 4; }
+  .cert-trained { font-size: ${Math.round(24 * cfs * 10) / 10}pt; line-height: 1.28; margin-top: 1mm; position: relative; z-index: 4; }
+  .cert-course { font-size: ${Math.round(24 * cfs * 10) / 10}pt; font-weight: 700; text-align: center; line-height: 1.28; margin-top: 0.6mm; position: relative; z-index: 4; }
+  .cert-wish { font-size: ${Math.round(21.5 * cfs * 10) / 10}pt; text-align: center; line-height: 1.28; margin-top: 0.5mm; position: relative; z-index: 4; }
+  .cert-date { width: 100%; text-align: right; font-size: ${Math.round(23.5 * cfs * 10) / 10}pt; line-height: 1.26; padding-right: 36mm; margin-top: 1.2mm; position: relative; z-index: 4; }
+  .cert-sig-wrap { width: 100%; display: flex; justify-content: flex-end; padding-right: 15mm; margin-top: 0.4mm; position: relative; z-index: 4; }
   .cert-sig-block { text-align: center; min-width: 76mm; position: relative; }
-  .cert-sig-img { max-height: 14mm; max-width: 45mm; object-fit: contain; display: block; margin: 0 auto -3mm; }
-  .cert-sig-dots { font-size: 24pt; letter-spacing: 2px; line-height: 1; }
-  .cert-sig-name { display: flex; align-items: flex-end; justify-content: center; font-size: 24pt; margin-top: 0.5mm; }
-  .cert-sig-name-line { display: inline-block; min-width: 64mm; border-bottom: 1px dotted #1a1a1a; padding: 0 2mm; line-height: 1; }
-  .cert-sig-pos { font-size: 24pt; font-weight: 700; margin-top: 0.5mm; }
-  .cert-note { width: 100%; text-align: left; font-size: 11.5pt; margin-top: auto; padding-left: 16mm; }
+  .cert-sig-img { max-height: 13mm; max-width: 45mm; object-fit: contain; display: block; margin: 0 auto -3mm; }
+  .cert-sig-dots { font-size: 21pt; letter-spacing: 2px; line-height: 1.05; }
+  .cert-sig-name { display: flex; align-items: flex-end; justify-content: center; font-size: ${Math.round(21.5 * cfs * 10) / 10}pt; line-height: 1.24; margin-top: 0.4mm; }
+  .cert-sig-name-line { display: inline-block; min-width: 64mm; border-bottom: 1px dotted #1a1a1a; padding: 0 2mm; line-height: 1.24; }
+  .cert-sig-pos { font-size: ${Math.round(22 * cfs * 10) / 10}pt; font-weight: 700; line-height: 1.26; margin-top: 0.4mm; }
+  .cert-note { position: absolute; bottom: 9.6mm; left: 25mm; max-width: 117mm; text-align: left; font-size: 11pt; line-height: 1.25; color: #334155; z-index: 4; }
+  .cert-card-no { position: absolute; top: 9.8mm; right: 25mm; text-align: right; font-size: 12pt; font-weight: 700; line-height: 1.25; color: ${frameColor.inner}; z-index: 4; }
 </style>
 </head>
 <body>${pagesHtml}</body>

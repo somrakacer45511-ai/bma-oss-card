@@ -13,6 +13,7 @@ import {
   SlidersHorizontal,
   XCircle,
 } from 'lucide-react';
+import QRCode from 'qrcode';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BatchImportWorkspace } from './components/BatchImportWorkspace';
 import { CardDesignerWorkspace } from './components/CardDesignerWorkspace';
@@ -34,6 +35,7 @@ import type {
   AppSettings,
   CardStatus,
   CardTemplateConfig,
+  SavedTemplateProfile,
   ToastItem,
   VolunteerCard,
   WorkspaceTab,
@@ -50,12 +52,17 @@ import { exportBackupJson, mergeImportedCards } from './utils/excelAndBackup';
 import {
   getStorageStats,
   loadAllCards,
+  loadSavedTemplateProfiles,
   loadSettings,
   saveAllCards,
+  saveSavedTemplateProfiles,
   saveSettings,
 } from './utils/storage';
 import {
   addYearsMinusOneDay,
+  autoFixCardTypography,
+  autoFixTemplateTypography,
+  buildCardVerificationQrText,
   extractDigits,
   getDaysUntilExpiry,
   getNextCardNumber,
@@ -73,8 +80,50 @@ interface ConfirmState {
   onConfirm: () => void;
 }
 
+function QrPreviewLarge({ payload }: { payload: string }) {
+  const pathData = useMemo(() => {
+    const qr = QRCode.create(payload, { errorCorrectionLevel: 'M' });
+    const size = qr.modules.size;
+    const data = qr.modules.data;
+    const cells: string[] = [];
+    for (let y = 0; y < size; y += 1) {
+      for (let x = 0; x < size; x += 1) {
+        if (data[y * size + x]) {
+          cells.push(`M${x},${y}h1v1h-1z`);
+        }
+      }
+    }
+    return { size, d: cells.join('') };
+  }, [payload]);
+
+  return (
+    <div
+      style={{
+        width: 184,
+        height: 184,
+        padding: 12,
+        background: '#ffffff',
+        border: '1px solid var(--border-strong)',
+        borderRadius: 12,
+      }}
+    >
+      <svg
+        viewBox={`0 0 ${pathData.size} ${pathData.size}`}
+        shapeRendering="crispEdges"
+        style={{ width: '100%', height: '100%', display: 'block' }}
+        aria-label="QR Code สำหรับสแกนตรวจสอบบัตร"
+      >
+        <path d={pathData.d} fill="#000000" />
+      </svg>
+    </div>
+  );
+}
+
 export function App() {
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
+  const [savedProfiles, setSavedProfiles] = useState<SavedTemplateProfile[]>(() =>
+    loadSavedTemplateProfiles(),
+  );
   const [cards, setCards] = useState<VolunteerCard[]>([]);
   const [storageEngine, setStorageEngine] = useState<'IndexedDB + LocalMirror' | 'localStorage'>(
     'IndexedDB + LocalMirror',
@@ -92,6 +141,7 @@ export function App() {
 
   const [cropRawImage, setCropRawImage] = useState<string | null>(null);
   const [signatureTarget, setSignatureTarget] = useState<'holder' | 'issuer' | null>(null);
+  const [qrInspectCard, setQrInspectCard] = useState<VolunteerCard | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [confirmState, setConfirmState] = useState<ConfirmState>({
     open: false,
@@ -150,6 +200,10 @@ export function App() {
   useEffect(() => {
     saveSettings(settings);
   }, [settings]);
+
+  useEffect(() => {
+    saveSavedTemplateProfiles(savedProfiles);
+  }, [savedProfiles]);
 
   const validSelectedIds = useMemo(() => {
     const idSet = new Set(cards.map((c) => c.id));
@@ -532,6 +586,87 @@ export function App() {
     notify('success', `ใช้รูปแบบ "${preset.name}" แล้ว`);
   }
 
+  function handleSaveTemplateProfile(name: string) {
+    const newProfile: SavedTemplateProfile = {
+      id: crypto.randomUUID(),
+      name,
+      createdAt: new Date().toISOString(),
+      template: { ...settings.template },
+    };
+    setSavedProfiles((prev) => [newProfile, ...prev.filter((p) => p.name !== name)]);
+    notify('success', `บันทึกแม่แบบ "${name}" เรียบร้อยแล้ว`);
+  }
+
+  function handleLoadTemplateProfile(profile: SavedTemplateProfile) {
+    setSettings((prev) => ({
+      ...prev,
+      issuingOffice: profile.template.frontSubDepartment || prev.issuingOffice,
+      template: {
+        ...DEFAULT_TEMPLATE_CONFIG,
+        ...profile.template,
+      },
+    }));
+    notify('success', `โหลดรูปแบบ "${profile.name}" แล้ว (ขนาดมาตรฐานคงที่)`);
+  }
+
+  function handleDeleteTemplateProfile(id: string) {
+    setSavedProfiles((prev) => prev.filter((p) => p.id !== id));
+    notify('info', 'ลบแม่แบบที่บันทึกไว้แล้ว');
+  }
+
+  function handleAutoFixDraftAndTemplate() {
+    const cardRes = autoFixCardTypography(draft);
+    const tplRes = autoFixTemplateTypography(settings.template);
+    const allFixed = [...cardRes.changedFields, ...tplRes.changedFields];
+
+    if (allFixed.length === 0) {
+      notify('success', 'ข้อความ ช่องว่าง และตัวสะกดภาษาไทยถูกต้องครบถ้วนอยู่แล้ว');
+      return;
+    }
+
+    if (cardRes.changedFields.length > 0) {
+      setDraft(cardRes.card);
+    }
+    if (tplRes.changedFields.length > 0) {
+      setSettings((prev) => ({
+        ...prev,
+        issuingOffice: tplRes.template.frontSubDepartment || prev.issuingOffice,
+        template: tplRes.template,
+      }));
+    }
+    notify('success', `ปรับแก้ข้อความ/ตัวสะกดอัตโนมัติ ${allFixed.length} จุด (${allFixed.slice(0, 3).join(', ')})`);
+  }
+
+  function handleAutoFixTemplateOnly() {
+    const tplRes = autoFixTemplateTypography(settings.template);
+    if (tplRes.changedFields.length === 0) {
+      notify('success', 'ข้อความในแม่แบบทั้งหมดถูกต้องครบถ้วนแล้ว');
+      return;
+    }
+    setSettings((prev) => ({
+      ...prev,
+      issuingOffice: tplRes.template.frontSubDepartment || prev.issuingOffice,
+      template: tplRes.template,
+    }));
+    notify('success', `แก้ไขตัวสะกด/ช่องว่างในแม่แบบ ${tplRes.changedFields.length} จุดแล้ว`);
+  }
+
+  function handleBatchAttachPhotos(updates: Array<{ id: string; photo: string }>) {
+    if (updates.length === 0) return;
+    const byId = new Map(updates.map((u) => [u.id, u.photo]));
+    const now = new Date().toISOString();
+    setCards((prev) =>
+      prev.map((c) => {
+        const nextPhoto = byId.get(c.id);
+        return nextPhoto ? { ...c, photo: nextPhoto, updatedAt: now } : c;
+      }),
+    );
+    const draftPhoto = byId.get(draft.id);
+    if (draftPhoto) {
+      setDraft((prev) => ({ ...prev, photo: draftPhoto, updatedAt: now }));
+    }
+  }
+
   const effectivePrintCards = printQueue ?? selectedCards;
 
   return (
@@ -753,6 +888,8 @@ export function App() {
             onOpenIssuerSignature={() => setActiveTab('settings')}
             onOpenDesigner={() => setActiveTab('designer')}
             onPatchTemplate={handlePatchTemplate}
+            onAutoFixText={handleAutoFixDraftAndTemplate}
+            onInspectQr={(card) => setQrInspectCard(card)}
             onPrintSingleCard={(card) => triggerPrintCards([card])}
             onDownloadCardPng={(card) => void handleDownloadCardPng(card)}
             onDownloadCardSidePng={(card, side) => void handleDownloadCardSidePng(card, side)}
@@ -767,6 +904,7 @@ export function App() {
             previewCard={draft}
             allCards={cards}
             settings={settings}
+            savedProfiles={savedProfiles}
             onSelectPreviewCard={(card) => setDraft({ ...card })}
             onUpdateTemplate={(nextTpl) =>
               setSettings((prev) => ({
@@ -776,6 +914,10 @@ export function App() {
               }))
             }
             onApplyPreset={handleApplyPreset}
+            onSaveProfile={handleSaveTemplateProfile}
+            onLoadProfile={handleLoadTemplateProfile}
+            onDeleteProfile={handleDeleteTemplateProfile}
+            onAutoFixTemplate={handleAutoFixTemplateOnly}
             onResetTemplate={() => {
               setSettings((prev) => ({
                 ...prev,
@@ -847,6 +989,7 @@ export function App() {
               setActiveTab('registry');
               notify('success', `นำเข้าข้อมูลสำเร็จ ${incoming.length} รายการ`);
             }}
+            onBatchAttachPhotos={handleBatchAttachPhotos}
             onAutoNumberAll={handleAutoNumberMissing}
             onComputeMissingExpiry={handleComputeMissingExpiry}
             onCheckDuplicates={handleCheckDuplicates}
@@ -910,6 +1053,92 @@ export function App() {
             setSignatureTarget(null);
           }}
         />
+      )}
+
+      {/* QR VERIFICATION INSPECTOR MODAL */}
+      {qrInspectCard && (
+        <div
+          className="modal-backdrop no-print"
+          role="dialog"
+          aria-modal="true"
+          aria-label="ตรวจสอบข้อมูลบัตรในรหัส QR"
+          onClick={() => setQrInspectCard(null)}
+        >
+          <div className="modal-dialog" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <h3 className="modal-title">ตรวจสอบรหัส QR ยืนยันตัวตน</h3>
+                <p className="panel-subtitle">
+                  {qrInspectCard.fullName || 'ไม่ระบุชื่อ'} · เลขที่ {qrInspectCard.cardNumber || '—'}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setQrInspectCard(null)}
+              >
+                ปิด
+              </button>
+            </div>
+            <div className="modal-body form-stack" style={{ alignItems: 'center' }}>
+              <QrPreviewLarge
+                payload={buildCardVerificationQrText(
+                  qrInspectCard,
+                  settings.template.qrContentMode || 'official',
+                )}
+              />
+              <div
+                style={{
+                  width: '100%',
+                  background: 'var(--bg-surface-muted)',
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: 'var(--radius-lg)',
+                  padding: '10px 12px',
+                  fontSize: 12.5,
+                  lineHeight: 1.6,
+                }}
+              >
+                <div><strong>เลขที่บัตร:</strong> {qrInspectCard.cardNumber || '—'}</div>
+                <div><strong>ชื่อ-สกุล:</strong> {qrInspectCard.fullName || '—'}</div>
+                <div><strong>สังกัด:</strong> {qrInspectCard.affiliation || '—'}</div>
+                <div><strong>วันหมดอายุ (ISO):</strong> {parseCardDateToIso(qrInspectCard.expiryDate) || '—'}</div>
+                <div style={{ marginTop: 6, wordBreak: 'break-all' }}>
+                  <strong>สตริงใน QR:</strong>{' '}
+                  <span className="mono" style={{ fontSize: 11.5 }}>
+                    {buildCardVerificationQrText(
+                      qrInspectCard,
+                      settings.template.qrContentMode || 'official',
+                    )}
+                  </span>
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 8, width: '100%' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ flex: 1 }}
+                  onClick={() => {
+                    const txt = buildCardVerificationQrText(
+                      qrInspectCard,
+                      settings.template.qrContentMode || 'official',
+                    );
+                    void navigator.clipboard?.writeText(txt);
+                    notify('success', 'คัดลอกข้อมูลใน QR แล้ว');
+                  }}
+                >
+                  คัดลอกรหัส QR
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setQrInspectCard(null)}
+                >
+                  ตกลง
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* CONFIRMATION DIALOG */}

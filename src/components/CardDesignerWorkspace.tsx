@@ -1,18 +1,23 @@
 import {
   Award,
+  BookmarkPlus,
   CreditCard,
   Download,
+  Lock,
   Palette,
   Printer,
   QrCode,
   RotateCcw,
   Shield,
   Sparkles,
+  Wand2,
+  X,
 } from 'lucide-react';
 import { useState } from 'react';
 import {
   ACCENT_COLOR_TOKENS,
   CARD_STYLE_PRESETS,
+  CERT_FRAME_COLORS,
   DEFAULT_TEMPLATE_CONFIG,
   type CardStylePreset,
 } from '../data/seedCards';
@@ -22,10 +27,14 @@ import type {
   CardFontFamily,
   CardTemplateConfig,
   CardVisualTheme,
+  CertFrameColor,
+  CertFrameStyle,
   NumeralStyle,
   QrContentMode,
+  SavedTemplateProfile,
   VolunteerCard,
 } from '../types/card';
+import { getCertCornerSvgMarkup, svgMarkupToDataUrl } from '../utils/thaiOrnaments';
 import {
   OfficialCardBack,
   OfficialCardFront,
@@ -36,9 +45,14 @@ interface CardDesignerWorkspaceProps {
   previewCard: VolunteerCard;
   allCards: VolunteerCard[];
   settings: AppSettings;
+  savedProfiles: SavedTemplateProfile[];
   onSelectPreviewCard: (card: VolunteerCard) => void;
   onUpdateTemplate: (next: CardTemplateConfig) => void;
   onApplyPreset: (preset: CardStylePreset) => void;
+  onSaveProfile: (name: string) => void;
+  onLoadProfile: (profile: SavedTemplateProfile) => void;
+  onDeleteProfile: (id: string) => void;
+  onAutoFixTemplate?: () => void;
   onResetTemplate: () => void;
   onPrintSingleCard: (card: VolunteerCard) => void;
   onDownloadCardPairPng: (card: VolunteerCard) => void;
@@ -48,13 +62,29 @@ interface CardDesignerWorkspaceProps {
 
 type DesignerSection = 'front' | 'back' | 'style' | 'certificate';
 
+const CERT_STYLE_OPTIONS: Array<{
+  id: CertFrameStyle;
+  name: string;
+  desc: string;
+}> = [
+  { id: 'kanok-ornate', name: 'กนกเปลวโบราณ (แนะนำ)', desc: 'ลายไทยกนกสามตัว & ประจำยามเต็มกรอบ' },
+  { id: 'kanok-classic', name: 'กนกเถาวัลย์คลาสสิก', desc: 'เถาม้วนยอดแหลมตามฉบับต้นฉบับ' },
+  { id: 'prajamyam', name: 'ประจำยาม & กระจังไทย', desc: 'ดอกประจำยามสี่กลีบประดับขอบกระจัง' },
+  { id: 'minimal-gold', name: 'กรอบพิธีการเรียบหรู', desc: 'เส้นคู่เรียบคมสำหรับพิมพ์ขาวดำ/สี' },
+];
+
 export function CardDesignerWorkspace({
   previewCard,
   allCards,
   settings,
+  savedProfiles,
   onSelectPreviewCard,
   onUpdateTemplate,
   onApplyPreset,
+  onSaveProfile,
+  onLoadProfile,
+  onDeleteProfile,
+  onAutoFixTemplate,
   onResetTemplate,
   onPrintSingleCard,
   onDownloadCardPairPng,
@@ -62,10 +92,20 @@ export function CardDesignerWorkspace({
   onPrintCertificate,
 }: CardDesignerWorkspaceProps) {
   const [section, setSection] = useState<DesignerSection>('front');
+  const [profileName, setProfileName] = useState('');
+  const [previewOverride, setPreviewOverride] = useState<'auto' | 'card' | 'certificate'>('auto');
   const tpl = settings.template;
 
   function patch<K extends keyof CardTemplateConfig>(key: K, value: CardTemplateConfig[K]) {
     onUpdateTemplate({ ...tpl, [key]: value });
+  }
+
+  function handleCreateProfile(e: React.FormEvent) {
+    e.preventDefault();
+    const clean = profileName.trim();
+    if (!clean) return;
+    onSaveProfile(clean);
+    setProfileName('');
   }
 
   return (
@@ -76,52 +116,130 @@ export function CardDesignerWorkspace({
           <div>
             <h2 className="panel-title">ออกแบบรายละเอียดบัตร & ใบรับรอง</h2>
             <p className="panel-subtitle">
-              เลือกแม่แบบสำเร็จรูป 1 คลิก หรือปรับแต่งข้อความหน้า-หลังบัตรได้ทุกจุด
+              ปรับแต่งลายไทย ธีมสี หรือข้อความได้อิสระโดยยังคงขนาดพิมพ์มาตรฐาน กทม. (8.5×5.5 ซม. / A4)
             </p>
           </div>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={onResetTemplate}
-            title="รีเซ็ตข้อความและการออกแบบกลับเป็นมาตรฐาน กทม."
-          >
-            <RotateCcw size={13} /> คืนค่ามาตรฐาน
-          </button>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {onAutoFixTemplate && (
+              <button
+                type="button"
+                className="btn btn-soft btn-sm"
+                onClick={onAutoFixTemplate}
+                title="ตรวจและแก้คำสะกดหรือช่องว่างผิดรูปในแม่แบบทั้งหมดอัตโนมัติ"
+              >
+                <Wand2 size={13} /> แก้คำสะกดแม่แบบ
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={onResetTemplate}
+              title="รีเซ็ตข้อความและการออกแบบกลับเป็นมาตรฐาน กทม."
+            >
+              <RotateCcw size={13} /> คืนค่ามาตรฐาน
+            </button>
+          </div>
         </div>
 
-        {/* 1-Click Official Presets */}
+        {/* 1-Click Official Presets + Custom Saved Profiles */}
         <div
           style={{
             padding: '10px 18px',
             borderBottom: '1px solid var(--border-subtle)',
             background: '#fcfdfc',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
           }}
         >
+          <div>
+            <div
+              style={{
+                fontSize: 11.5,
+                fontWeight: 700,
+                color: 'var(--ink-muted)',
+                marginBottom: 6,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 5,
+              }}
+            >
+              <Sparkles size={12} color="var(--brand-primary)" /> ชุดรูปแบบสำเร็จรูป (คลิกใช้ทันที)
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {CARD_STYLE_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  title={preset.description}
+                  onClick={() => onApplyPreset(preset)}
+                >
+                  {preset.name}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div
             style={{
-              fontSize: 11.5,
-              fontWeight: 700,
-              color: 'var(--ink-muted)',
-              marginBottom: 6,
+              paddingTop: 8,
+              borderTop: '1px dashed var(--border-subtle)',
               display: 'flex',
-              alignItems: 'center',
-              gap: 5,
+              flexDirection: 'column',
+              gap: 6,
             }}
           >
-            <Sparkles size={12} color="var(--brand-primary)" /> ชุดรูปแบบสำเร็จรูป (คลิกใช้ทันที)
-          </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            {CARD_STYLE_PRESETS.map((preset) => (
+            <form
+              onSubmit={handleCreateProfile}
+              style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}
+            >
+              <input
+                type="text"
+                className="input-control"
+                style={{ flex: 1, minWidth: 180, height: 32, fontSize: 12.5 }}
+                value={profileName}
+                onChange={(e) => setProfileName(e.target.value)}
+                placeholder="ตั้งชื่อแม่แบบที่ออกแบบใหม่ (เช่น รุ่น 1/2569 กนกมรกต)"
+                aria-label="ชื่อแม่แบบที่จะบันทึก"
+              />
               <button
-                key={preset.id}
-                type="button"
-                className="btn btn-secondary btn-sm"
-                title={preset.description}
-                onClick={() => onApplyPreset(preset)}
+                type="submit"
+                className="btn btn-primary btn-sm"
+                disabled={!profileName.trim()}
               >
-                {preset.name}
+                <BookmarkPlus size={13} /> บันทึกแม่แบบนี้
               </button>
-            ))}
+            </form>
+
+            {savedProfiles.length > 0 && (
+              <div className="profile-chips-row">
+                <span style={{ fontSize: 11.5, color: 'var(--ink-muted)', fontWeight: 600 }}>
+                  แม่แบบที่บันทึก:
+                </span>
+                {savedProfiles.map((prof) => (
+                  <div key={prof.id} className="profile-chip-item">
+                    <button
+                      type="button"
+                      className="profile-chip-load"
+                      onClick={() => onLoadProfile(prof)}
+                      title={`โหลดรูปแบบ "${prof.name}"`}
+                    >
+                      {prof.name}
+                    </button>
+                    <button
+                      type="button"
+                      className="profile-chip-del"
+                      onClick={() => onDeleteProfile(prof.id)}
+                      aria-label={`ลบแม่แบบ ${prof.name}`}
+                      title="ลบแม่แบบนี้"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
@@ -837,6 +955,147 @@ export function CardDesignerWorkspace({
 
           {section === 'certificate' && (
             <>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                <span className="size-lock-badge">
+                  <Lock size={12} /> ขนาดพิมพ์มาตรฐานคงที่ A4 แนวนอน (297 × 210 มม.)
+                </span>
+                <span style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
+                  ปรับแต่งลายไทยและสีได้โดยขอบไม่เพี้ยน
+                </span>
+              </div>
+
+              <div className="field-group">
+                <span className="field-label">ลวดลายกรอบมุมกระดาษลายไทย (เลือกเปลี่ยนได้ 4 แบบ)</span>
+                <div className="ornament-style-grid">
+                  {CERT_STYLE_OPTIONS.map((opt) => {
+                    const currentColor =
+                      CERT_FRAME_COLORS[tpl.certFrameColor || 'gold'] || CERT_FRAME_COLORS.gold;
+                    const thumbUrl = svgMarkupToDataUrl(
+                      getCertCornerSvgMarkup(opt.id, currentColor.primary),
+                    );
+                    const isActive = (tpl.certFrameStyle || 'kanok-ornate') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        className={`ornament-style-card ${isActive ? 'active' : ''}`}
+                        onClick={() => patch('certFrameStyle', opt.id)}
+                      >
+                        <img
+                          className="ornament-mini-thumb"
+                          src={thumbUrl}
+                          alt={opt.name}
+                        />
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--ink-strong)' }}>
+                            {opt.name}
+                          </div>
+                          <div style={{ fontSize: 11, color: 'var(--ink-muted)', lineHeight: 1.35 }}>
+                            {opt.desc}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="field-group">
+                <span className="field-label">โทนสีลายไทยและเส้นขอบใบรับรอง</span>
+                <div className="color-swatch-row">
+                  {(Object.keys(CERT_FRAME_COLORS) as CertFrameColor[]).map((colorId) => {
+                    const token = CERT_FRAME_COLORS[colorId];
+                    const isActive = (tpl.certFrameColor || 'gold') === colorId;
+                    return (
+                      <button
+                        key={colorId}
+                        type="button"
+                        className={`color-swatch-pill ${isActive ? 'active' : ''}`}
+                        onClick={() => patch('certFrameColor', colorId)}
+                      >
+                        <span
+                          className="color-swatch-dot"
+                          style={{ background: token.primary }}
+                        />
+                        {token.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="form-grid-2">
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '9px 11px',
+                    borderRadius: 'var(--radius-md)',
+                    border: '1px solid var(--border-subtle)',
+                    background: 'var(--bg-surface-muted)',
+                    fontSize: 12.5,
+                    fontWeight: 500,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={Boolean(tpl.certWatermark)}
+                    onChange={(e) => patch('certWatermark', e.target.checked)}
+                    style={{ width: 16, height: 16, accentColor: 'var(--brand-primary)' }}
+                  />
+                  ลายน้ำตรา กทม. จางกลางใบรับรอง
+                </label>
+
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '9px 11px',
+                    borderRadius: 'var(--radius-md)',
+                    border: '1px solid var(--border-subtle)',
+                    background: 'var(--bg-surface-muted)',
+                    fontSize: 12.5,
+                    fontWeight: 500,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={Boolean(tpl.certShowCardNumber)}
+                    onChange={(e) => patch('certShowCardNumber', e.target.checked)}
+                    style={{ width: 16, height: 16, accentColor: 'var(--brand-primary)' }}
+                  />
+                  แสดงเลขที่บัตรมุมขวาบนใบรับรอง
+                </label>
+              </div>
+
+              <div className="field-group">
+                <div className="field-label-row">
+                  <span className="field-label">
+                    ขนาดตัวอักษรบนใบรับรอง ({Math.round((tpl.certFontScale ?? 1) * 100)}%)
+                  </span>
+                  <button
+                    type="button"
+                    className="field-action-link"
+                    onClick={() => patch('certFontScale', 1)}
+                  >
+                    100%
+                  </button>
+                </div>
+                <input
+                  type="range"
+                  className="range-slider"
+                  min={0.85}
+                  max={1.12}
+                  step={0.01}
+                  value={tpl.certFontScale ?? 1}
+                  onChange={(e) => patch('certFontScale', Number(e.target.value))}
+                />
+              </div>
+
               <div className="field-group">
                 <label className="field-label" htmlFor="tpl-certOrg">
                   ชื่อหน่วยงานหัวใบรับรอง
@@ -928,28 +1187,56 @@ export function CardDesignerWorkspace({
               ตัวอย่างแสดงจากข้อมูล: {previewCard.fullName || 'ตัวอย่างบัตร อสส.'}
             </p>
           </div>
-          {allCards.length > 0 && (
-            <select
-              className="input-control"
-              style={{ width: 'auto', minWidth: 190, height: 32, fontSize: 12.5 }}
-              value={allCards.some((c) => c.id === previewCard.id) ? previewCard.id : ''}
-              onChange={(e) => {
-                const chosen = allCards.find((c) => c.id === e.target.value);
-                if (chosen) onSelectPreviewCard(chosen);
-              }}
-              aria-label="เลือกรายชื่อสำหรับแสดงตัวอย่างการออกแบบ"
-            >
-              {allCards.map((c) => (
-                <option key={c.id} value={c.id}>
-                  ตัวอย่าง: {c.cardNumber} {c.fullName}
-                </option>
-              ))}
-            </select>
-          )}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+            <div className="segmented-control">
+              <button
+                type="button"
+                className={`segmented-btn ${
+                  previewOverride === 'card' || (previewOverride === 'auto' && section !== 'certificate')
+                    ? 'active'
+                    : ''
+                }`}
+                onClick={() => setPreviewOverride('card')}
+              >
+                บัตร 8.5×5.5
+              </button>
+              <button
+                type="button"
+                className={`segmented-btn ${
+                  previewOverride === 'certificate' ||
+                  (previewOverride === 'auto' && section === 'certificate')
+                    ? 'active'
+                    : ''
+                }`}
+                onClick={() => setPreviewOverride('certificate')}
+              >
+                ใบรับรอง A4
+              </button>
+            </div>
+            {allCards.length > 0 && (
+              <select
+                className="input-control"
+                style={{ width: 'auto', minWidth: 175, height: 32, fontSize: 12.5 }}
+                value={allCards.some((c) => c.id === previewCard.id) ? previewCard.id : ''}
+                onChange={(e) => {
+                  const chosen = allCards.find((c) => c.id === e.target.value);
+                  if (chosen) onSelectPreviewCard(chosen);
+                }}
+                aria-label="เลือกรายชื่อสำหรับแสดงตัวอย่างการออกแบบ"
+              >
+                {allCards.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    ตัวอย่าง: {c.cardNumber} {c.fullName}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
         </div>
 
         <div className="preview-canvas-stage">
-          {section === 'certificate' ? (
+          {previewOverride === 'certificate' ||
+          (previewOverride === 'auto' && section === 'certificate') ? (
             <div style={{ width: '100%', maxWidth: 760 }}>
               <OfficialCertificatePreview card={previewCard} settings={settings} />
             </div>

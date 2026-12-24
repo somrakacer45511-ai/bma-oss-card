@@ -26,6 +26,24 @@ export type CardFontFamily = 'THSarabunIT9' | 'Sarabun';
 export type NumeralStyle = 'thai' | 'arabic';
 export type PrintLayoutMode = 'paired' | 'duplex-separate';
 export type QrContentMode = 'official' | 'full';
+export type CertFrameStyle = 'kanok-ornate' | 'kanok-classic' | 'prajamyam' | 'minimal-gold';
+export type CertFrameColor = 'gold' | 'bronze' | 'emerald' | 'navy' | 'slate';
+
+export interface TextAuditIssue {
+  id: string;
+  scope: 'front' | 'back' | 'cert';
+  fieldLabel: string;
+  severity: 'error' | 'warning';
+  message: string;
+  suggestion?: string;
+}
+
+export interface SavedTemplateProfile {
+  id: string;
+  name: string;
+  createdAt: string;
+  template: CardTemplateConfig;
+}
 
 export interface CardTemplateConfig {
   // Front card texts & layout
@@ -69,13 +87,18 @@ export interface CardTemplateConfig {
   fontScale: number;
   issuerSigScale: number;
 
-  // Certificate texts
+  // Certificate texts & ornaments
   certOrgTitle: string;
   certCourseLine1: string;
   certCourseLine2: string;
   certWishLine1: string;
   certWishLine2: string;
   certFootnote: string;
+  certFrameStyle: CertFrameStyle;
+  certFrameColor: CertFrameColor;
+  certWatermark: boolean;
+  certFontScale: number;
+  certShowCardNumber: boolean;
 }
 
 export interface PrintCalibration {

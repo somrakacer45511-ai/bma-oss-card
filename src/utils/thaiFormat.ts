@@ -1,4 +1,12 @@
-import type { CardStatus, NumeralStyle, VolunteerCard } from '../types/card';
+import type {
+  AppSettings,
+  CardStatus,
+  CardTemplateConfig,
+  ImportRowPreview,
+  NumeralStyle,
+  TextAuditIssue,
+  VolunteerCard,
+} from '../types/card';
 
 function parseExcelSerialDate(serial: number): { y: number; m: number; d: number } | null {
   if (!Number.isFinite(serial) || serial <= 0) return null;
@@ -327,4 +335,493 @@ export function buildCardVerificationQrText(
     if (card.issuerName) base.push(`AUTH:${card.issuerName}`);
   }
   return base.join('|');
+}
+
+let measureCanvasCtx: CanvasRenderingContext2D | null = null;
+
+function getMeasureCtx(): CanvasRenderingContext2D | null {
+  if (typeof document === 'undefined') return null;
+  if (!measureCanvasCtx) {
+    const canvas = document.createElement('canvas');
+    measureCanvasCtx = canvas.getContext('2d');
+  }
+  return measureCanvasCtx;
+}
+
+export function measureFitFontPx(
+  text: string,
+  maxWidthPx: number,
+  startPx: number,
+  minPx: number,
+  fontFamily: 'THSarabunIT9' | 'Sarabun' | string = 'THSarabunIT9',
+  weight: '400' | '700' | string = '400',
+): number {
+  const clean = String(text ?? '');
+  if (!clean.trim() || maxWidthPx <= 0) return startPx;
+  const ctx = getMeasureCtx();
+  if (!ctx) {
+    const approxCharWidth = startPx * (fontFamily === 'Sarabun' ? 0.46 : 0.36);
+    const estWidth = clean.length * approxCharWidth;
+    if (estWidth <= maxWidthPx) return startPx;
+    return Math.max(minPx, Number(((startPx * maxWidthPx) / estWidth).toFixed(2)));
+  }
+
+  let size = startPx;
+  const familyStr = `'${fontFamily}', 'Sarabun', 'IBM Plex Sans Thai', sans-serif`;
+  // 2.5% safety margin absorbs subpixel rasterization differences between Canvas and DOM
+  const safeWidth = maxWidthPx * 0.975;
+
+  while (size > minPx) {
+    ctx.font = `${weight} ${size}px ${familyStr}`;
+    if (ctx.measureText(clean).width <= safeWidth) {
+      return Number(size.toFixed(2));
+    }
+    size -= 0.25;
+  }
+  return minPx;
+}
+
+interface TypoRule {
+  pattern: RegExp;
+  replacement: string;
+  label: string;
+}
+
+const THAI_TYPO_RULES: TypoRule[] = [
+  { pattern: /[\u200B-\u200D\uFEFF]/g, replacement: '', label: 'อักขระซ่อนเร้นที่มองไม่เห็น' },
+  { pattern: /\u0E4D\s*\u0E32/g, replacement: 'ำ', label: 'สระอำแยกตัว (\u0E4D+\u0E32)' },
+  { pattern: /\u0E32\u0E4D/g, replacement: 'ำ', label: 'สระอำสลับลำดับ' },
+  { pattern: /[ \t]+([\u0E31\u0E33-\u0E3A\u0E47-\u0E4E])/g, replacement: '$1', label: 'ช่องว่างคั่นหน้าสระ/วรรณยุกต์ลอย' },
+  { pattern: /อนุญาติ/g, replacement: 'อนุญาต', label: 'อนุญาติ → อนุญาต' },
+  { pattern: /กฏหมาย/g, replacement: 'กฎหมาย', label: 'กฏหมาย → กฎหมาย (ฎ ชฎา)' },
+  { pattern: /ปฎิบัติ/g, replacement: 'ปฏิบัติ', label: 'ปฎิบัติ → ปฏิบัติ (ฏ ปฏัก)' },
+  { pattern: /สังกัต/g, replacement: 'สังกัด', label: 'สังกัต → สังกัด' },
+  { pattern: /สาธารณะสุข/g, replacement: 'สาธารณสุข', label: 'สาธารณะสุข → สาธารณสุข' },
+  { pattern: /พิษสุนัขบา(?![้])/g, replacement: 'พิษสุนัขบ้า', label: 'พิษสุนัขบา → พิษสุนัขบ้า (วรรณยุกต์ ้)' },
+  { pattern: /พิษสุนักข์|พิษสุนัค|พิดสุนัขบ้า/g, replacement: 'พิษสุนัขบ้า', label: 'สะกดโรคพิษสุนัขบ้าผิด' },
+  { pattern: /ประกาศณียบัตร|ประกาศนีบัตร/g, replacement: 'ประกาศนียบัตร', label: 'สะกดประกาศนียบัตรผิด' },
+  { pattern: /อาสาสม้คร/g, replacement: 'อาสาสมัคร', label: 'อาสาสม้คร → อาสาสมัคร' },
+  { pattern: /ผูกพันธ์/g, replacement: 'ผูกพัน', label: 'ผูกพันธ์ → ผูกพัน' },
+  { pattern: /วัคซิน/g, replacement: 'วัคซีน', label: 'วัคซิน → วัคซีน' },
+  { pattern: /สุจิรต/g, replacement: 'สุจริต', label: 'สุจิรต → สุจริต' },
+  { pattern: / {2,}/g, replacement: ' ', label: 'เว้นวรรคซ้อนหลายช่อง' },
+];
+
+export function autoFixTextString(input: string): string {
+  let result = String(input ?? '').normalize('NFC');
+  for (const rule of THAI_TYPO_RULES) {
+    result = result.replace(rule.pattern, rule.replacement);
+  }
+  return result.trim();
+}
+
+function inspectTextField(
+  issues: TextAuditIssue[],
+  id: string,
+  scope: 'front' | 'back' | 'cert',
+  fieldLabel: string,
+  value: string,
+  options?: { required?: boolean; maxRecommendedLen?: number },
+): void {
+  const raw = String(value ?? '');
+  const trimmed = raw.trim();
+
+  if (options?.required && !trimmed) {
+    issues.push({
+      id: `${id}-empty`,
+      scope,
+      fieldLabel,
+      severity: 'error',
+      message: `ยังไม่ได้กรอก "${fieldLabel}" ทำให้ข้อความส่วนนี้หายไปบนเอกสาร`,
+      suggestion: `กรอกข้อมูล ${fieldLabel} ให้ครบถ้วน`,
+    });
+    return;
+  }
+
+  if (!trimmed) return;
+
+  if (raw.includes('\uFFFD')) {
+    issues.push({
+      id: `${id}-replacement`,
+      scope,
+      fieldLabel,
+      severity: 'error',
+      message: `พบอักขระเสียหาย (รหัสผิดพลาด U+FFFD) ใน "${fieldLabel}" อาจเกิดจากการคัดลอกรหัสภาษาไม่สมบูรณ์`,
+      suggestion: 'พิมพ์ข้อความคำนั้นใหม่อีกครั้ง',
+    });
+  }
+
+  if (/(?:^|\s)[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/.test(trimmed)) {
+    issues.push({
+      id: `${id}-orphan-mark`,
+      scope,
+      fieldLabel,
+      severity: 'error',
+      message: `พบสระหรือวรรณยุกต์ลอยไม่มีพยัญชนะต้นใน "${fieldLabel}"`,
+      suggestion: 'ตรวจสอบการพิมพ์สระ/วรรณยุกต์ที่ตกหล่น',
+    });
+  }
+
+  if (/[\u0E48-\u0E4B]{2,}/.test(trimmed)) {
+    issues.push({
+      id: `${id}-double-tone`,
+      scope,
+      fieldLabel,
+      severity: 'warning',
+      message: `พบวรรณยุกต์ซ้อนติดกันผิดปกติใน "${fieldLabel}" (อาจทำให้สระซ้อนทับบนบัตร)`,
+    });
+  }
+
+  for (const rule of THAI_TYPO_RULES) {
+    if (rule.pattern.test(raw)) {
+      rule.pattern.lastIndex = 0;
+      issues.push({
+        id: `${id}-${rule.label}`,
+        scope,
+        fieldLabel,
+        severity: 'warning',
+        message: `พบคำผิด/วรรคผิดใน "${fieldLabel}": ${rule.label}`,
+        suggestion: 'กดปุ่มแก้ไขข้อความอัตโนมัติ',
+      });
+    }
+    rule.pattern.lastIndex = 0;
+  }
+
+  if (options?.maxRecommendedLen && trimmed.length > options.maxRecommendedLen) {
+    issues.push({
+      id: `${id}-length`,
+      scope,
+      fieldLabel,
+      severity: 'warning',
+      message: `"${fieldLabel}" มีความยาว ${trimmed.length} ตัวอักษร (แนะนำไม่เกิน ${options.maxRecommendedLen}) ระบบจะย่อขนาดอัตโนมัติแต่ควรตรวจดูขอบ`,
+    });
+  }
+}
+
+export function auditCardText(card: VolunteerCard, settings: AppSettings): TextAuditIssue[] {
+  const issues: TextAuditIssue[] = [];
+  const tpl = settings.template;
+  const effectiveOffice = card.issuingOffice || settings.issuingOffice || '';
+  const effectiveIssuerName = card.issuerName || settings.issuerName || '';
+  const effectiveIssuerPos = card.issuerPosition || settings.issuerPosition || '';
+
+  // Front Card checks
+  inspectTextField(issues, 'cardNumber', 'front', 'เลขที่บัตร (หน้าบัตร)', card.cardNumber, { required: true, maxRecommendedLen: 16 });
+  if (card.cardNumber && !/^\d{1,5}\/\d{4}$/.test(toArabicDigits(card.cardNumber).replace(/\s+/g, ''))) {
+    issues.push({
+      id: 'cardNumber-format',
+      scope: 'front',
+      fieldLabel: 'เลขที่บัตร',
+      severity: 'warning',
+      message: `รูปแบบเลขที่บัตร "${card.cardNumber}" ไม่ตรงรูปแบบมาตรฐาน 0001/2569`,
+      suggestion: 'ใช้รูปแบบ เลขลำดับ/ปี พ.ศ. เช่น 0001/2569',
+    });
+  }
+  inspectTextField(issues, 'issueDate', 'front', 'วันที่ออกบัตร (หน้าบัตร)', card.issueDate, { required: true });
+  inspectTextField(issues, 'expiryDate', 'front', 'วันหมดอายุบัตร (หน้าบัตร)', card.expiryDate, { required: true });
+  if (card.issueDate && card.expiryDate && parseCardDateToIso(card.expiryDate) <= parseCardDateToIso(card.issueDate)) {
+    issues.push({
+      id: 'expiry-before-issue',
+      scope: 'front',
+      fieldLabel: 'วันหมดอายุบัตร',
+      severity: 'error',
+      message: 'วันหมดอายุอยู่ก่อนหรือตรงกับวันที่ออกบัตร',
+    });
+  }
+  inspectTextField(issues, 'issuingOffice', 'front', 'หน่วยงานออกบัตร (หน้าบัตร)', effectiveOffice, { required: true, maxRecommendedLen: 46 });
+  inspectTextField(issues, 'frontTitle1', 'front', 'หัวเรื่องบรรทัด ๑ (หน้าบัตร)', tpl.frontTitle1, { required: true });
+  inspectTextField(issues, 'frontTitle2', 'front', 'หัวเรื่องบรรทัด ๒ (หน้าบัตร)', tpl.frontTitle2, { required: true });
+  inspectTextField(issues, 'frontProject1', 'front', 'ชื่อโครงการบรรทัด ๑ (หน้าบัตร)', tpl.frontProjectLine1);
+  inspectTextField(issues, 'frontDepartment', 'front', 'ชื่อหน่วยงานหลัก (หน้าบัตร)', tpl.frontDepartment, { required: true });
+
+  // Back Card checks
+  const cidValidation = validateThaiCitizenId(card.citizenId);
+  if (!cidValidation.digits) {
+    issues.push({
+      id: 'cid-empty',
+      scope: 'back',
+      fieldLabel: 'เลขประจำตัวประชาชน (หลังบัตร)',
+      severity: 'error',
+      message: 'ยังไม่ได้กรอกเลขประจำตัวประชาชน ทำให้ช่องข้อมูลหลังบัตรว่าง',
+    });
+  } else if (!cidValidation.isComplete) {
+    issues.push({
+      id: 'cid-incomplete',
+      scope: 'back',
+      fieldLabel: 'เลขประจำตัวประชาชน (หลังบัตร)',
+      severity: 'error',
+      message: `เลขบัตรประชาชนมีเพียง ${cidValidation.digits.length} หลัก (ต้องครบ 13 หลัก ตัวเลขหาย ${13 - cidValidation.digits.length} หลัก)`,
+    });
+  } else if (!cidValidation.isValid) {
+    issues.push({
+      id: 'cid-checksum',
+      scope: 'back',
+      fieldLabel: 'เลขประจำตัวประชาชน (หลังบัตร)',
+      severity: 'warning',
+      message: 'เลขตรวจหลัก (Check Digit) ของบัตรประชาชนไม่ตรงตามสูตรกรมการปกครอง (กรุณาทวนตัวเลข)',
+    });
+  }
+
+  inspectTextField(issues, 'fullName', 'back', 'ชื่อ - สกุล (หลังบัตร & ใบรับรอง)', card.fullName, { required: true, maxRecommendedLen: 40 });
+  if (card.fullName.trim() && !/\s/.test(card.fullName.trim())) {
+    issues.push({
+      id: 'fullName-no-space',
+      scope: 'back',
+      fieldLabel: 'ชื่อ - สกุล',
+      severity: 'warning',
+      message: 'ไม่พบช่องว่างคั่นระหว่างชื่อและนามสกุล อาจทำให้นามสกุลหายไป',
+    });
+  }
+  inspectTextField(issues, 'affiliation', 'back', 'สังกัด / ศูนย์ฯ (หลังบัตร)', card.affiliation, { required: true, maxRecommendedLen: 44 });
+  inspectTextField(issues, 'position', 'back', 'ตำแหน่งผู้ถือบัตร', card.position, { maxRecommendedLen: 40 });
+  inspectTextField(issues, 'issuerName', 'back', 'ชื่อผู้ออกบัตร (หลังบัตร & ใบรับรอง)', effectiveIssuerName, { required: true, maxRecommendedLen: 36 });
+  inspectTextField(issues, 'issuerPos', 'back', 'ตำแหน่งผู้ออกบัตร (หลังบัตร & ใบรับรอง)', effectiveIssuerPos, { required: true, maxRecommendedLen: 48 });
+  inspectTextField(issues, 'backFootnote', 'back', 'หมายเหตุท้ายบัตร (หลังบัตร)', tpl.backFootnote, { required: true });
+
+  // Certificate checks
+  inspectTextField(issues, 'certOrgTitle', 'cert', 'ชื่อหน่วยงานบนใบรับรอง', tpl.certOrgTitle, { required: true });
+  inspectTextField(issues, 'certCourse1', 'cert', 'ชื่อโครงการบนใบรับรอง ๑', tpl.certCourseLine1, { required: true });
+  inspectTextField(issues, 'certCourse2', 'cert', 'ชื่อโครงการบนใบรับรอง ๒', tpl.certCourseLine2);
+  inspectTextField(issues, 'certWish1', 'cert', 'คำอวยพรบนใบรับรอง ๑', tpl.certWishLine1, { required: true });
+  inspectTextField(issues, 'certWish2', 'cert', 'คำอวยพรบนใบรับรอง ๒', tpl.certWishLine2);
+  inspectTextField(issues, 'certFootnote', 'cert', 'หมายเหตุท้ายใบรับรอง', tpl.certFootnote, { required: true });
+
+  return issues;
+}
+
+export function autoFixCardTypography(card: VolunteerCard): {
+  card: VolunteerCard;
+  changedFields: string[];
+} {
+  const changedFields: string[] = [];
+  const next = { ...card };
+
+  const stringFields: Array<[keyof VolunteerCard, string]> = [
+    ['fullName', 'ชื่อ-สกุล'],
+    ['affiliation', 'สังกัด'],
+    ['position', 'ตำแหน่ง'],
+    ['issuingOffice', 'หน่วยงานออกบัตร'],
+    ['issuerPosition', 'ตำแหน่งผู้ออกบัตร'],
+    ['issuerName', 'ชื่อผู้ออกบัตร'],
+    ['district', 'เขตพื้นที่'],
+    ['notes', 'หมายเหตุ'],
+  ];
+
+  for (const [key, label] of stringFields) {
+    const prev = String(next[key] ?? '');
+    const fixed = autoFixTextString(prev);
+    if (fixed !== prev) {
+      (next[key] as string) = fixed;
+      changedFields.push(label);
+    }
+  }
+
+  const normalizedCardNo = toArabicDigits(next.cardNumber).replace(/\s*\/\s*/g, '/').trim();
+  if (normalizedCardNo !== next.cardNumber) {
+    next.cardNumber = normalizedCardNo;
+    changedFields.push('เลขที่บัตร');
+  }
+
+  const formattedCid = formatCitizenId(next.citizenId);
+  if (formattedCid !== next.citizenId) {
+    next.citizenId = formattedCid;
+    changedFields.push('เลขประจำตัวประชาชน');
+  }
+
+  return { card: next, changedFields };
+}
+
+export function autoFixTemplateTypography(template: CardTemplateConfig): {
+  template: CardTemplateConfig;
+  changedFields: string[];
+} {
+  const changedFields: string[] = [];
+  const next = { ...template };
+
+  const tplFields: Array<[keyof CardTemplateConfig, string]> = [
+    ['frontTitle1', 'หัวเรื่องหน้าบัตร ๑'],
+    ['frontTitle2', 'หัวเรื่องหน้าบัตร ๒'],
+    ['frontProjectLine1', 'โครงการหน้าบัตร ๑'],
+    ['frontProjectLine2', 'โครงการหน้าบัตร ๒'],
+    ['frontDepartment', 'หน่วยงานหน้าบัตร'],
+    ['frontSubDepartment', 'สังกัดหน้าบัตร'],
+    ['backCitizenLabel', 'ป้ายเลขประชาชน'],
+    ['backNameLabel', 'ป้ายชื่อ-สกุล'],
+    ['backAffiliationLabel', 'ป้ายสังกัด'],
+    ['backFootnote', 'หมายเหตุท้ายบัตร'],
+    ['certOrgTitle', 'หน่วยงานใบรับรอง'],
+    ['certCourseLine1', 'หลักสูตรใบรับรอง ๑'],
+    ['certCourseLine2', 'หลักสูตรใบรับรอง ๒'],
+    ['certWishLine1', 'คำอวยพรใบรับรอง ๑'],
+    ['certWishLine2', 'คำอวยพรใบรับรอง ๒'],
+    ['certFootnote', 'หมายเหตุใบรับรอง'],
+  ];
+
+  for (const [key, label] of tplFields) {
+    const prev = String(next[key] ?? '');
+    const fixed = autoFixTextString(prev);
+    if (fixed !== prev) {
+      (next[key] as string) = fixed;
+      changedFields.push(label);
+    }
+  }
+
+  return { template: next, changedFields };
+}
+
+export function parseBulkThaiRosterText(
+  rawText: string,
+  defaultIssueDate: string,
+  defaultExpiryDate: string,
+  existingCards: VolunteerCard[],
+  defaultPosition = 'อาสาสมัครสาธารณสุข (อสส.)',
+): ImportRowPreview[] {
+  const lines = String(rawText ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length >= 2);
+
+  if (lines.length === 0) return [];
+
+  const existingCidSet = new Set(
+    existingCards.map((c) => extractDigits(c.citizenId)).filter((d) => d.length === 13),
+  );
+  const existingByCid = new Map(
+    existingCards
+      .filter((c) => extractDigits(c.citizenId).length === 13)
+      .map((c) => [extractDigits(c.citizenId), c.id]),
+  );
+  const seenCidInBatch = new Set<string>();
+  const seenNoInBatch = new Set<string>();
+
+  const seedNext = normalizeCardNumberParts(getNextCardNumber(existingCards, defaultIssueDate));
+  let seqCursor = seedNext.seq ? seedNext.seq : 1;
+  const yearSuffix = seedNext.yearSuffix || `/${new Date().getFullYear() + 543}`;
+
+  return lines.map((rawLine, idx) => {
+    const cleanedLine = autoFixTextString(rawLine).replace(/^\d+[.)]\s*/, '');
+    let fullName = '';
+    let citizenIdRaw = '';
+    let affiliation = '';
+    let cardNumber = '';
+    let district = '';
+    let phone = '';
+
+    // Tab or pipe structured line
+    if (cleanedLine.includes('\t') || cleanedLine.includes('|')) {
+      const cols = cleanedLine
+        .split(/\t|\|/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      for (const col of cols) {
+        const arabic = toArabicDigits(col);
+        const digits = arabic.replace(/\D/g, '');
+        if (!citizenIdRaw && digits.length === 13) {
+          citizenIdRaw = digits;
+        } else if (!cardNumber && /^\d{1,5}\/\d{4}$/.test(arabic.replace(/\s+/g, ''))) {
+          cardNumber = arabic.replace(/\s+/g, '');
+        } else if (!phone && /^0[689]\d{8}$/.test(digits)) {
+          phone = digits;
+        } else if (!fullName) {
+          fullName = col;
+        } else if (!affiliation) {
+          affiliation = col;
+        } else if (!district) {
+          district = col;
+        }
+      }
+    } else {
+      // Smart free-text parsing (LINE / Word / email lists)
+      let working = toArabicDigits(cleanedLine);
+
+      // Extract cardNumber e.g. 0006/2569
+      const noMatch = /(?:^|\s)(\d{1,5}\s*\/\s*\d{4})(?=\s|$)/.exec(working);
+      if (noMatch) {
+        cardNumber = noMatch[1].replace(/\s+/g, '');
+        working = working.replace(noMatch[0], ' ');
+      }
+
+      // Extract 13-digit Thai ID (plain or dashed)
+      const cidMatch = /(?:\d[\s-]?){13}/.exec(working);
+      if (cidMatch) {
+        const extracted = cidMatch[0].replace(/\D/g, '');
+        if (extracted.length === 13) {
+          citizenIdRaw = extracted;
+          const idxPos = working.indexOf(cidMatch[0]);
+          const before = working.slice(0, idxPos).trim();
+          const after = working.slice(idxPos + cidMatch[0].length).trim();
+          fullName = autoFixTextString(before);
+          affiliation = autoFixTextString(after);
+        }
+      }
+
+      if (!citizenIdRaw) {
+        const commaCols = cleanedLine.split(',').map((s) => s.trim()).filter(Boolean);
+        if (commaCols.length >= 2) {
+          fullName = autoFixTextString(commaCols[0]);
+          affiliation = autoFixTextString(commaCols[1]);
+        } else {
+          fullName = autoFixTextString(working);
+        }
+      }
+    }
+
+    if (!cardNumber) {
+      cardNumber = `${String(seqCursor).padStart(4, '0')}${yearSuffix}`;
+      seqCursor += 1;
+    }
+
+    const formattedCid = formatCitizenId(citizenIdRaw);
+    const cidDigits = extractDigits(formattedCid);
+    const cidCheck = validateThaiCitizenId(formattedCid);
+
+    const warnings: string[] = [];
+    if (!fullName) warnings.push('ไม่พบชื่อ-สกุล');
+    if (!cidDigits) {
+      warnings.push('ไม่พบเลขบัตรประชาชน 13 หลัก');
+    } else if (!cidCheck.isValid) {
+      warnings.push('เลขตรวจหลักบัตรประชาชนไม่ถูกต้อง');
+    }
+    if (!affiliation) warnings.push('ไม่พบสังกัด/ศูนย์ฯ');
+
+    const isDupInBatch = cidDigits.length === 13 && seenCidInBatch.has(cidDigits);
+    const isDupExisting = cidDigits.length === 13 && existingCidSet.has(cidDigits);
+    if (isDupInBatch) warnings.push('เลขบัตรซ้ำในข้อความที่วาง');
+    if (isDupExisting) warnings.push('มีเลขบัตรนี้อยู่ในระบบแล้ว');
+    if (cidDigits.length === 13) seenCidInBatch.add(cidDigits);
+
+    const dupNo = seenNoInBatch.has(cardNumber);
+    if (cardNumber) seenNoInBatch.add(cardNumber);
+
+    const card: VolunteerCard = {
+      id: crypto.randomUUID(),
+      cardNumber,
+      citizenId: formattedCid,
+      fullName,
+      affiliation,
+      position: defaultPosition,
+      issuingOffice: '',
+      issuerPosition: '',
+      issuerName: '',
+      issuerSignature: '',
+      issueDate: defaultIssueDate,
+      expiryDate: defaultExpiryDate,
+      photo: '',
+      holderSignature: '',
+      phone,
+      district,
+      notes: '',
+      updatedAt: new Date().toISOString(),
+    };
+
+    return {
+      rowIndex: idx + 1,
+      card,
+      isDuplicateInFile: isDupInBatch,
+      duplicateCardNumberInFile: dupNo,
+      existingMatchId: cidDigits.length === 13 ? existingByCid.get(cidDigits) : undefined,
+      warnings,
+      selected: Boolean(fullName) && !isDupInBatch,
+    };
+  });
 }

@@ -2,6 +2,7 @@ import QRCode from 'qrcode';
 import { useMemo } from 'react';
 import {
   ACCENT_COLOR_TOKENS,
+  CERT_FRAME_COLORS,
   DEFAULT_LOGO_SRC,
   resolveCardWithSettings,
 } from '../data/seedCards';
@@ -12,7 +13,14 @@ import {
   formatDigitsByStyle,
   formatFullThaiCertDate,
   formatShortThaiCardDate,
+  measureFitFontPx,
 } from '../utils/thaiFormat';
+import {
+  getCertCornerSvgMarkup,
+  getCertDividerSvgMarkup,
+  getCertSideSwirlSvgMarkup,
+  svgMarkupToDataUrl,
+} from '../utils/thaiOrnaments';
 
 interface CardProps {
   card: VolunteerCard;
@@ -58,21 +66,6 @@ function CardQrSvg({ payload }: { payload: string }) {
   );
 }
 
-function computeAutoFontPx(
-  text: string,
-  basePx: number,
-  thresholdLen: number,
-  minPx: number,
-  step = 0.24,
-  sarabunAdjust = false,
-): number {
-  const effectiveBase = sarabunAdjust ? basePx * 0.9 : basePx;
-  const len = (text || '').trim().length;
-  if (len <= thresholdLen) return Math.round(effectiveBase * 10) / 10;
-  const reduced = effectiveBase - (len - thresholdLen) * step;
-  return Math.max(minPx, Math.round(reduced * 10) / 10);
-}
-
 function getCardCssVars(settings: AppSettings): React.CSSProperties {
   const tpl = settings.template;
   const fontFamily =
@@ -80,6 +73,7 @@ function getCardCssVars(settings: AppSettings): React.CSSProperties {
       ? '"Sarabun", "IBM Plex Sans Thai", sans-serif'
       : 'var(--font-official)';
   const accent = ACCENT_COLOR_TOKENS[tpl.themeAccent || 'emerald'] || ACCENT_COLOR_TOKENS.emerald;
+  const frameColor = CERT_FRAME_COLORS[tpl.certFrameColor || 'gold'] || CERT_FRAME_COLORS.gold;
 
   return {
     '--card-font-family': fontFamily,
@@ -89,6 +83,9 @@ function getCardCssVars(settings: AppSettings): React.CSSProperties {
     '--card-accent-gold': accent.gold,
     '--card-watermark-opacity': String(tpl.watermarkOpacity ?? 0.065),
     '--card-issuer-sig-scale': String(tpl.issuerSigScale ?? 1),
+    '--cert-frame-primary': frameColor.primary,
+    '--cert-frame-inner': frameColor.inner,
+    '--cert-font-scale': String(tpl.certFontScale ?? 1),
   } as React.CSSProperties;
 }
 
@@ -97,7 +94,6 @@ export function OfficialCardFront({ card, settings, cutGuide }: CardProps) {
   const tpl = settings.template;
   const guide = cutGuide ?? settings.calibration.cutGuide;
   const logoSrc = settings.logoSrc || DEFAULT_LOGO_SRC;
-  const isSarabun = tpl.cardFont === 'Sarabun';
   const fs = tpl.fontScale || 1;
   const isTopLeft = tpl.logoAlign === 'top-left';
 
@@ -110,32 +106,62 @@ export function OfficialCardFront({ card, settings, cutGuide }: CardProps) {
     .filter(Boolean)
     .join(' ');
 
-  const title1Px =
-    computeAutoFontPx(
-      tpl.frontTitle1,
-      isTopLeft ? 10.8 : 11.8,
-      isTopLeft ? 42 : 52,
-      8.2,
-      0.16,
-      isSarabun,
-    ) * fs;
+  const innerW = tpl.visualTheme === 'emerald-double' ? 276 : 288;
+  const titleMaxW = isTopLeft
+    ? Math.max(150, innerW - (tpl.logoSizeMm + 2.4) * 3.7795)
+    : innerW;
 
-  const title2Px =
-    computeAutoFontPx(
-      tpl.frontTitle2,
-      isTopLeft ? 10.6 : 11.8,
-      isTopLeft ? 40 : 52,
-      8.2,
-      0.16,
-      isSarabun,
-    ) * fs;
-
-  const proj1Px =
-    computeAutoFontPx(tpl.frontProjectLine1, 11.8, 54, 8.2, 0.14, isSarabun) * fs;
-  const proj2Px =
-    computeAutoFontPx(tpl.frontProjectLine2, 11.8, 54, 8.4, 0.14, isSarabun) * fs;
+  const title1Px = measureFitFontPx(
+    tpl.frontTitle1,
+    titleMaxW,
+    (isTopLeft ? 11.2 : 12.0) * fs,
+    7.0,
+    tpl.cardFont,
+    '700',
+  );
+  const title2Px = measureFitFontPx(
+    tpl.frontTitle2,
+    titleMaxW,
+    (isTopLeft ? 11.0 : 11.8) * fs,
+    7.0,
+    tpl.cardFont,
+    '700',
+  );
+  const proj1Px = measureFitFontPx(
+    tpl.frontProjectLine1,
+    innerW,
+    11.8 * fs,
+    7.0,
+    tpl.cardFont,
+    '700',
+  );
+  const proj2Px = measureFitFontPx(
+    tpl.frontProjectLine2,
+    innerW,
+    11.8 * fs,
+    7.0,
+    tpl.cardFont,
+    '700',
+  );
 
   const officeSubText = card.issuingOffice || tpl.frontSubDepartment || resolved.issuingOffice;
+  const cardNumText = formatCardNumberDisplay(resolved.cardNumber, tpl.numeralStyle) || '..........';
+  const issueDateText =
+    formatShortThaiCardDate(resolved.issueDate, {
+      numeralStyle: tpl.numeralStyle,
+      withPeriod: tpl.shortMonthPeriod,
+    }) || '..........';
+  const expiryDateText =
+    formatShortThaiCardDate(resolved.expiryDate, {
+      numeralStyle: tpl.numeralStyle,
+      withPeriod: tpl.shortMonthPeriod,
+    }) || '............';
+
+  const cardNumPx = measureFitFontPx(cardNumText, 114, 12.0 * fs, 8.0, tpl.cardFont, '700');
+  const deptPx = measureFitFontPx(tpl.frontDepartment, 166, 10.2 * fs, 7.0, tpl.cardFont, '400');
+  const officeSubPx = measureFitFontPx(officeSubText, 166, 10.2 * fs, 7.0, tpl.cardFont, '400');
+  const issuePx = measureFitFontPx(issueDateText, 104, 12.0 * fs, 8.0, tpl.cardFont, '700');
+  const expiryPx = measureFitFontPx(expiryDateText, 86, 12.0 * fs, 8.0, tpl.cardFont, '700');
 
   return (
     <div className={classes} style={getCardCssVars(settings)}>
@@ -184,19 +210,20 @@ export function OfficialCardFront({ card, settings, cutGuide }: CardProps) {
           <div className="official-card-meta-left">
             <div className="card-meta-line">
               <span className="card-meta-label">{tpl.labelCardNumber}</span>
-              <span className="card-meta-value">
-                {formatCardNumberDisplay(resolved.cardNumber, tpl.numeralStyle) || '..........'}
+              <span className="card-meta-value" style={{ fontSize: `${cardNumPx}px` }}>
+                {cardNumText}
               </span>
             </div>
-            <div className="card-meta-office">{tpl.frontDepartment}</div>
-            <div className="card-meta-office">{officeSubText}</div>
+            <div className="card-meta-office" style={{ fontSize: `${deptPx}px` }}>
+              {tpl.frontDepartment}
+            </div>
+            <div className="card-meta-office" style={{ fontSize: `${officeSubPx}px` }}>
+              {officeSubText}
+            </div>
             <div className="card-meta-line">
               <span className="card-meta-label">{tpl.labelIssueDate}</span>
-              <span className="card-meta-value">
-                {formatShortThaiCardDate(resolved.issueDate, {
-                  numeralStyle: tpl.numeralStyle,
-                  withPeriod: tpl.shortMonthPeriod,
-                }) || '..........'}
+              <span className="card-meta-value" style={{ fontSize: `${issuePx}px` }}>
+                {issueDateText}
               </span>
             </div>
           </div>
@@ -204,11 +231,8 @@ export function OfficialCardFront({ card, settings, cutGuide }: CardProps) {
           <div className="official-card-meta-right">
             <div className="card-meta-line align-right">
               <span className="card-meta-label">{tpl.labelExpiryDate}</span>
-              <span className="card-meta-value">
-                {formatShortThaiCardDate(resolved.expiryDate, {
-                  numeralStyle: tpl.numeralStyle,
-                  withPeriod: tpl.shortMonthPeriod,
-                }) || '............'}
+              <span className="card-meta-value" style={{ fontSize: `${expiryPx}px` }}>
+                {expiryDateText}
               </span>
             </div>
           </div>
@@ -223,7 +247,6 @@ export function OfficialCardBack({ card, settings, cutGuide }: CardProps) {
   const tpl = settings.template;
   const guide = cutGuide ?? settings.calibration.cutGuide;
   const logoSrc = settings.logoSrc || DEFAULT_LOGO_SRC;
-  const isSarabun = tpl.cardFont === 'Sarabun';
   const fs = tpl.fontScale || 1;
 
   const classes = [
@@ -239,22 +262,44 @@ export function OfficialCardBack({ card, settings, cutGuide }: CardProps) {
     (tpl.showHolderPositionOnBack ? 1 : 0) + (tpl.showDistrictOnBack ? 1 : 0);
   const isCompact = extraRowCount >= 1;
 
-  const namePx = computeAutoFontPx(resolved.fullName, 13.2, 22, 9.4, 0.24, isSarabun) * fs;
-  const affPx = computeAutoFontPx(resolved.affiliation, 13, 22, 9.2, 0.24, isSarabun) * fs;
-  const posPx = computeAutoFontPx(resolved.position, 12.2, 24, 9.0, 0.22, isSarabun) * fs;
-  const distPx =
-    computeAutoFontPx(resolved.district || '', 12.2, 24, 9.0, 0.22, isSarabun) * fs;
+  const infoW = tpl.visualTheme === 'emerald-double' ? 190 : 199;
+  const cidDisplay =
+    formatDigitsByStyle(resolved.citizenId, tpl.numeralStyle) || '_ _ _ _ _ _ _ _ _ _ _ _ _';
 
+  const cidLabelPx = measureFitFontPx(tpl.backCitizenLabel, infoW, 12.6 * fs, 8.2, tpl.cardFont, '700');
+  const cidValPx = measureFitFontPx(cidDisplay, infoW - 12, 13.0 * fs, 8.6, tpl.cardFont, '400');
+
+  const namePx = measureFitFontPx(
+    resolved.fullName || '',
+    infoW - 44,
+    (isCompact ? 12.6 : 13.2) * fs,
+    7.4,
+    tpl.cardFont,
+    '400',
+  );
+  const affPx = measureFitFontPx(
+    resolved.affiliation || '',
+    infoW - 32,
+    (isCompact ? 12.4 : 13.0) * fs,
+    7.4,
+    tpl.cardFont,
+    '400',
+  );
+  const posPx = measureFitFontPx(resolved.position || '', infoW - 40, 12.2 * fs, 7.2, tpl.cardFont, '400');
+  const distPx = measureFitFontPx(resolved.district || '', infoW - 42, 12.2 * fs, 7.2, tpl.cardFont, '400');
+
+  const issuerAreaW = tpl.showQrCode ? infoW - 48 : infoW;
+  const issuerNamePx = measureFitFontPx(
+    `(${resolved.issuerName || ''})`,
+    issuerAreaW,
+    11.6 * fs,
+    7.4,
+    tpl.cardFont,
+    '400',
+  );
   const issuerPosLine = `${tpl.backIssuerPosPrefix} ${resolved.issuerPosition}`.trim();
-  const issuerPosPx =
-    computeAutoFontPx(
-      issuerPosLine,
-      11.6,
-      tpl.showQrCode ? 20 : 32,
-      8.0,
-      0.2,
-      isSarabun,
-    ) * fs;
+  const issuerPosPx = measureFitFontPx(issuerPosLine, issuerAreaW, 11.4 * fs, 7.0, tpl.cardFont, '400');
+  const footnotePx = measureFitFontPx(tpl.backFootnote, 306, 8.3, 5.5, tpl.cardFont, '400');
 
   return (
     <div className={classes} style={getCardCssVars(settings)}>
@@ -300,10 +345,11 @@ export function OfficialCardBack({ card, settings, cutGuide }: CardProps) {
 
         <div className="official-card-info-col">
           <div>
-            <div className="official-card-citizen-label">{tpl.backCitizenLabel}</div>
-            <div className="official-card-citizen-value">
-              {formatDigitsByStyle(resolved.citizenId, tpl.numeralStyle) ||
-                '_ _ _ _ _ _ _ _ _ _ _ _ _'}
+            <div className="official-card-citizen-label" style={{ fontSize: `${cidLabelPx}px` }}>
+              {tpl.backCitizenLabel}
+            </div>
+            <div className="official-card-citizen-value" style={{ fontSize: `${cidValPx}px` }}>
+              {cidDisplay}
             </div>
           </div>
 
@@ -344,7 +390,7 @@ export function OfficialCardBack({ card, settings, cutGuide }: CardProps) {
                 <img src={resolved.issuerSignature} alt="ลายเซ็นผู้ออกบัตร" />
               )}
             </div>
-            <div className="official-card-issuer-name">
+            <div className="official-card-issuer-name" style={{ fontSize: `${issuerNamePx}px` }}>
               (
               <span className="official-card-issuer-name-line">
                 {resolved.issuerName || '\u00A0'}
@@ -370,54 +416,10 @@ export function OfficialCardBack({ card, settings, cutGuide }: CardProps) {
         </div>
       </div>
 
-      <div className="official-card-footnote">{tpl.backFootnote}</div>
+      <div className="official-card-footnote" style={{ fontSize: `${footnotePx}px` }}>
+        {tpl.backFootnote}
+      </div>
     </div>
-  );
-}
-
-function CertCornerSvg({ className, goldColor }: { className: string; goldColor: string }) {
-  return (
-    <svg className={className} viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <path d="M0 0 L114 0 L114 34 Q34 34 34 114 L0 114 Z" fill="#ffffff" />
-      <path d="M8 112 Q10 20 112 8" fill="none" stroke={goldColor} strokeWidth="2.5" strokeLinecap="round" />
-      <path d="M20 112 Q24 34 112 20" fill="none" stroke={goldColor} strokeWidth="1.4" strokeLinecap="round" />
-      <path d="M12 12 Q46 16 62 34 Q36 40 12 12 Z" fill={goldColor} />
-      <path d="M12 12 Q16 46 34 62 Q40 36 12 12 Z" fill={goldColor} />
-      <path d="M40 40 A8 8 0 1 1 32 48" fill="none" stroke={goldColor} strokeWidth="2" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function CertDividerSvg({ className, goldColor }: { className: string; goldColor: string }) {
-  return (
-    <svg className={className} viewBox="0 0 600 26" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <rect x="242" y="2" width="116" height="22" fill="#ffffff" rx="6" />
-      <path d="M248 13 Q265 4 282 13 Q265 22 248 13 Z" fill="none" stroke={goldColor} strokeWidth="1.5" />
-      <path d="M352 13 Q335 4 318 13 Q335 22 352 13 Z" fill="none" stroke={goldColor} strokeWidth="1.5" />
-      <polygon points="300,3 317,13 300,23 283,13" fill={goldColor} />
-      <circle cx="266" cy="13" r="2.6" fill={goldColor} />
-      <circle cx="334" cy="13" r="2.6" fill={goldColor} />
-    </svg>
-  );
-}
-
-function CertSideSwirlSvg({ goldColor }: { goldColor: string }) {
-  return (
-    <svg className="cert-side-swirl" viewBox="0 0 40 80" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <path
-        d="M20 0 Q20 14 26 18 Q34 22 34 30 Q34 38 26 38 Q18 38 18 30 Q18 24 24 22"
-        fill="none"
-        stroke={goldColor}
-        strokeWidth="2.2"
-      />
-      <circle cx="20" cy="40" r="2.4" fill={goldColor} />
-      <path
-        d="M20 80 Q20 66 14 62 Q6 58 6 50 Q6 42 14 42 Q22 42 22 50 Q22 56 16 58"
-        fill="none"
-        stroke={goldColor}
-        strokeWidth="2.2"
-      />
-    </svg>
   );
 }
 
@@ -431,35 +433,66 @@ export function OfficialCertificatePreview({
   const resolved = resolveCardWithSettings(card, settings);
   const tpl = settings.template;
   const logoSrc = settings.logoSrc || DEFAULT_LOGO_SRC;
-  const accent = ACCENT_COLOR_TOKENS[tpl.themeAccent || 'emerald'] || ACCENT_COLOR_TOKENS.emerald;
+  const frameStyle = tpl.certFrameStyle || 'kanok-ornate';
+  const frameColor = CERT_FRAME_COLORS[tpl.certFrameColor || 'gold'] || CERT_FRAME_COLORS.gold;
+  const cfs = tpl.certFontScale ?? 1;
+
+  const { cornerUrl, dividerUrl, sideSwirlUrl } = useMemo(() => {
+    return {
+      cornerUrl: svgMarkupToDataUrl(getCertCornerSvgMarkup(frameStyle, frameColor.primary)),
+      dividerUrl: svgMarkupToDataUrl(getCertDividerSvgMarkup(frameStyle, frameColor.primary)),
+      sideSwirlUrl: svgMarkupToDataUrl(getCertSideSwirlSvgMarkup(frameColor.primary)),
+    };
+  }, [frameStyle, frameColor.primary]);
+
+  // Fit wide Thai headlines cleanly within 960px nominal A4 reference width -> converted back to cqw (1cqw = 10px at 1000px base)
+  const orgCqw =
+    measureFitFontPx(tpl.certOrgTitle, 870, 38.5 * cfs, 22, tpl.cardFont, '700') / 10;
+  const nameCqw =
+    measureFitFontPx(resolved.fullName || 'ชื่อ - นามสกุล', 840, 37 * cfs, 22, tpl.cardFont, '700') /
+    10;
+  const posCqw =
+    measureFitFontPx(resolved.issuerPosition || '', 500, 23.5 * cfs, 15, tpl.cardFont, '700') / 10;
+
+  const titleColor =
+    tpl.certFrameColor === 'emerald' || tpl.certFrameColor === 'navy'
+      ? frameColor.titleColor
+      : '#1a1a1a';
 
   return (
     <div className="cert-preview-shell" style={getCardCssVars(settings)}>
+      {tpl.certWatermark && (
+        <img className="cert-watermark-img" src={logoSrc} alt="" aria-hidden="true" />
+      )}
       <div className="cert-frame-border" />
       <div className="cert-frame-inner-border" />
-      <CertCornerSvg className="cert-corner-svg tl" goldColor={accent.gold} />
-      <CertCornerSvg className="cert-corner-svg tr" goldColor={accent.gold} />
-      <CertCornerSvg className="cert-corner-svg bl" goldColor={accent.gold} />
-      <CertCornerSvg className="cert-corner-svg br" goldColor={accent.gold} />
-      <CertDividerSvg className="cert-divider-svg top" goldColor={accent.gold} />
-      <CertDividerSvg className="cert-divider-svg bottom" goldColor={accent.gold} />
+
+      <img className="cert-corner-svg tl" src={cornerUrl} alt="" aria-hidden="true" />
+      <img className="cert-corner-svg tr" src={cornerUrl} alt="" aria-hidden="true" />
+      <img className="cert-corner-svg bl" src={cornerUrl} alt="" aria-hidden="true" />
+      <img className="cert-corner-svg br" src={cornerUrl} alt="" aria-hidden="true" />
+      <img className="cert-divider-svg top" src={dividerUrl} alt="" aria-hidden="true" />
+      <img className="cert-divider-svg bottom" src={dividerUrl} alt="" aria-hidden="true" />
 
       <div className="cert-side-ornament left">
-        <div className="cert-side-bar" />
-        <CertSideSwirlSvg goldColor={accent.gold} />
-        <div className="cert-side-bar" />
+        <img className="cert-side-swirl" src={sideSwirlUrl} alt="" aria-hidden="true" />
       </div>
       <div className="cert-side-ornament right">
-        <div className="cert-side-bar" />
-        <CertSideSwirlSvg goldColor={accent.gold} />
-        <div className="cert-side-bar" />
+        <img className="cert-side-swirl" src={sideSwirlUrl} alt="" aria-hidden="true" />
       </div>
 
       <div className="cert-content-body">
         <img className="cert-logo-img" src={logoSrc} alt="ตราประจำกรุงเทพมหานคร" />
-        <div className="cert-org-text">{tpl.certOrgTitle}</div>
+        <div
+          className="cert-org-text"
+          style={{ fontSize: `${orgCqw}cqw`, color: titleColor }}
+        >
+          {tpl.certOrgTitle}
+        </div>
         <div className="cert-certify-text">ขอรับรองว่า</div>
-        <div className="cert-recipient-name">{resolved.fullName || 'ชื่อ - นามสกุล'}</div>
+        <div className="cert-recipient-name" style={{ fontSize: `${nameCqw}cqw` }}>
+          {resolved.fullName || 'ชื่อ - นามสกุล'}
+        </div>
         <div className="cert-trained-text">ได้ผ่านการฝึกอบรม</div>
         <div className="cert-course-text">
           {tpl.certCourseLine1}
@@ -493,11 +526,18 @@ export function OfficialCertificatePreview({
             <span className="cert-sign-issuer-line">{resolved.issuerName || '\u00A0'}</span>
             <span>)</span>
           </div>
-          <div className="cert-sign-position">{resolved.issuerPosition}</div>
+          <div className="cert-sign-position" style={{ fontSize: `${posCqw}cqw` }}>
+            {resolved.issuerPosition}
+          </div>
         </div>
-
-        <div className="cert-footnote-text">{tpl.certFootnote}</div>
       </div>
+
+      <div className="cert-footnote-text">{tpl.certFootnote}</div>
+      {tpl.certShowCardNumber && resolved.cardNumber && (
+        <div className="cert-card-number-badge">
+          {tpl.labelCardNumber} {formatCardNumberDisplay(resolved.cardNumber, tpl.numeralStyle)}
+        </div>
+      )}
     </div>
   );
 }
