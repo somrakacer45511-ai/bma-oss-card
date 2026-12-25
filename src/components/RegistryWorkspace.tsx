@@ -14,7 +14,9 @@ import {
   X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import type { UserPermissions } from '../types/auth';
 import type { CardStatus, PrintLayoutMode, VolunteerCard } from '../types/card';
+import { ALL_PERMISSIONS_TRUE } from '../utils/auth';
 import {
   extractDigits,
   formatDisplayDateBE,
@@ -28,6 +30,7 @@ interface RegistryWorkspaceProps {
   selectedIds: string[];
   printLayout: PrintLayoutMode;
   initialFilter?: 'all' | CardStatus | 'no_photo';
+  permissions?: UserPermissions;
   onEditCard: (card: VolunteerCard) => void;
   onDuplicateCard: (card: VolunteerCard) => void;
   onDeleteCard: (card: VolunteerCard) => void;
@@ -62,6 +65,7 @@ export function RegistryWorkspace({
   selectedIds,
   printLayout,
   initialFilter = 'all',
+  permissions = ALL_PERMISSIONS_TRUE,
   onEditCard,
   onDuplicateCard,
   onDeleteCard,
@@ -79,6 +83,9 @@ export function RegistryWorkspace({
   onExtendExpirySelected,
   onLoadDemoBatch,
 }: RegistryWorkspaceProps) {
+  const canEdit = Boolean(permissions.createEditCards);
+  const canDelete = Boolean(permissions.deleteCards);
+  const canPrint = Boolean(permissions.printAndExport);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>(initialFilter);
   const [affiliationFilter, setAffiliationFilter] = useState<string>('all');
@@ -184,7 +191,7 @@ export function RegistryWorkspace({
             type="button"
             className="btn btn-soft btn-sm"
             onClick={onAutoNumberMissing}
-            disabled={cards.length === 0}
+            disabled={!canEdit || cards.length === 0}
           >
             <Hash size={14} /> เติมเลขที่บัตรที่ว่าง
           </button>
@@ -285,12 +292,18 @@ export function RegistryWorkspace({
             </div>
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              <button type="button" className="btn btn-dark btn-sm" onClick={onPrintSelectedCards}>
+              <button
+                type="button"
+                className="btn btn-dark btn-sm"
+                disabled={!canPrint}
+                onClick={onPrintSelectedCards}
+              >
                 <Printer size={14} /> พิมพ์บัตร A4 ({selectedIds.length})
               </button>
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
+                disabled={!canPrint}
                 onClick={onDownloadSelectedCardsZip}
               >
                 <FileArchive size={14} /> โหลดบัตร PNG/ZIP
@@ -298,6 +311,7 @@ export function RegistryWorkspace({
               <button
                 type="button"
                 className="btn btn-gold btn-sm"
+                disabled={!canPrint}
                 onClick={onPrintSelectedCertificates}
               >
                 <Printer size={14} /> พิมพ์ใบรับรอง ({selectedIds.length})
@@ -305,6 +319,7 @@ export function RegistryWorkspace({
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
+                disabled={!canPrint}
                 onClick={onDownloadSelectedCertificatesZip}
               >
                 <FileArchive size={14} /> โหลดใบรับรอง PNG/ZIP
@@ -312,6 +327,7 @@ export function RegistryWorkspace({
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
+                disabled={!canEdit}
                 onClick={onExtendExpirySelected}
               >
                 <CalendarPlus size={14} /> ต่ออายุ +3 ปี
@@ -319,6 +335,7 @@ export function RegistryWorkspace({
               <button
                 type="button"
                 className="btn btn-danger-outline btn-sm"
+                disabled={!canDelete}
                 onClick={onDeleteSelected}
               >
                 <Trash2 size={14} /> ลบที่เลือก
@@ -336,7 +353,12 @@ export function RegistryWorkspace({
             <p style={{ margin: '6px 0 16px', fontSize: 13, color: 'var(--ink-muted)' }}>
               เพิ่มข้อมูลที่แท็บ “สตูดิโอออกบัตร”, นำเข้าจาก Excel หรือโหลดชุดตัวอย่าง 5 รายการเพื่อเริ่มต้นทันที
             </p>
-            <button type="button" className="btn btn-primary" onClick={onLoadDemoBatch}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!canEdit}
+              onClick={onLoadDemoBatch}
+            >
               <Sparkles size={15} /> โหลดชุดข้อมูลตัวอย่าง 5 คน
             </button>
           </div>
@@ -483,13 +505,14 @@ export function RegistryWorkspace({
                               type="button"
                               className="btn btn-soft btn-sm"
                               onClick={() => onEditCard(card)}
-                              title="แก้ไขและดูตัวอย่างในสตูดิโอ"
+                              title={canEdit ? 'แก้ไขและดูตัวอย่างในสตูดิโอ' : 'เปิดดูรายละเอียดและตัวอย่างในสตูดิโอ'}
                             >
-                              <Edit3 size={13} /> แก้ไข
+                              <Edit3 size={13} /> {canEdit ? 'แก้ไข' : 'เปิดดู'}
                             </button>
                             <button
                               type="button"
                               className="btn btn-secondary btn-sm"
+                              disabled={!canPrint}
                               onClick={() => onDownloadCardPairPng(card)}
                               title="ดาวน์โหลดบัตรหน้า-หลัง PNG"
                               aria-label="ดาวน์โหลดบัตร PNG"
@@ -499,6 +522,7 @@ export function RegistryWorkspace({
                             <button
                               type="button"
                               className="btn btn-gold btn-sm"
+                              disabled={!canPrint}
                               onClick={() => onPrintSingleCertificate(card)}
                               title="พิมพ์ใบรับรอง A4"
                               aria-label="พิมพ์ใบรับรอง"
@@ -508,6 +532,7 @@ export function RegistryWorkspace({
                             <button
                               type="button"
                               className="btn btn-secondary btn-sm"
+                              disabled={!canPrint}
                               onClick={() => onDownloadSingleCertificatePng(card)}
                               title="ดาวน์โหลดใบรับรอง PNG"
                               aria-label="ดาวน์โหลดใบรับรอง PNG"
@@ -517,6 +542,7 @@ export function RegistryWorkspace({
                             <button
                               type="button"
                               className="btn btn-ghost btn-sm"
+                              disabled={!canEdit}
                               onClick={() => onDuplicateCard(card)}
                               title="ทำสำเนาเป็นรายการใหม่"
                               aria-label="ทำสำเนา"
@@ -526,6 +552,7 @@ export function RegistryWorkspace({
                             <button
                               type="button"
                               className="btn btn-danger-outline btn-sm"
+                              disabled={!canDelete}
                               onClick={() => onDeleteCard(card)}
                               title="ลบรายการ"
                               aria-label="ลบ"
@@ -597,11 +624,12 @@ export function RegistryWorkspace({
                         style={{ flex: 1 }}
                         onClick={() => onEditCard(card)}
                       >
-                        <Edit3 size={13} /> แก้ไข
+                        <Edit3 size={13} /> {canEdit ? 'แก้ไข' : 'เปิดดู'}
                       </button>
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
+                        disabled={!canPrint}
                         onClick={() => onDownloadCardPairPng(card)}
                       >
                         <Download size={13} /> บัตร
@@ -609,6 +637,7 @@ export function RegistryWorkspace({
                       <button
                         type="button"
                         className="btn btn-gold btn-sm"
+                        disabled={!canPrint}
                         onClick={() => onPrintSingleCertificate(card)}
                       >
                         <Printer size={13} /> ใบรับรอง
@@ -616,6 +645,7 @@ export function RegistryWorkspace({
                       <button
                         type="button"
                         className="btn btn-danger-outline btn-sm"
+                        disabled={!canDelete}
                         onClick={() => onDeleteCard(card)}
                         aria-label="ลบ"
                       >

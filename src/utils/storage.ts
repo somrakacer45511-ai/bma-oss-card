@@ -157,6 +157,8 @@ export function loadSettings(): AppSettings {
         ...parsed,
         logoSrc: !parsed.logoSrc || parsed.logoSrc === '/LOGO.png' ? DEFAULT_LOGO_SRC : parsed.logoSrc,
         issuingOffice: syncedOffice,
+        backdropStyle: parsed.backdropStyle || DEFAULT_SETTINGS.backdropStyle,
+        backdropIntensity: parsed.backdropIntensity || DEFAULT_SETTINGS.backdropIntensity,
         calibration: {
           ...DEFAULT_SETTINGS.calibration,
           ...(parsed.calibration || {}),
@@ -180,6 +182,8 @@ export function loadSettings(): AppSettings {
           : DEFAULT_LOGO_SRC,
       issuerName: legacyIssuerName || '',
       issuerSignature: legacyIssuerSig || '',
+      backdropStyle: DEFAULT_SETTINGS.backdropStyle,
+      backdropIntensity: DEFAULT_SETTINGS.backdropIntensity,
       template: DEFAULT_TEMPLATE_CONFIG,
     };
   } catch {

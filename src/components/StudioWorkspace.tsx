@@ -15,6 +15,7 @@ import {
   FolderOpen,
   ImagePlus,
   LayoutGrid,
+  Lock,
   Maximize2,
   Palette,
   PenTool,
@@ -35,6 +36,7 @@ import {
   ISSUER_POSITION_PRESETS,
   resolveCardWithSettings,
 } from '../data/seedCards';
+import type { UserPermissions } from '../types/auth';
 import type {
   AppSettings,
   CardSideFocus,
@@ -44,6 +46,7 @@ import type {
   SavedFormDraft,
   VolunteerCard,
 } from '../types/card';
+import { ALL_PERMISSIONS_TRUE } from '../utils/auth';
 import {
   addYearsMinusOneDay,
   auditCardText,
@@ -65,6 +68,7 @@ interface StudioWorkspaceProps {
   allCards: VolunteerCard[];
   selectedIds: string[];
   settings: AppSettings;
+  permissions?: UserPermissions;
   isEditingExisting: boolean;
   draftVault: SavedFormDraft[];
   rememberedDefaults: RememberedDefaults;
@@ -102,6 +106,7 @@ export function StudioWorkspace({
   allCards,
   selectedIds,
   settings,
+  permissions = ALL_PERMISSIONS_TRUE,
   isEditingExisting,
   draftVault,
   rememberedDefaults,
@@ -130,6 +135,11 @@ export function StudioWorkspace({
   onDownloadCertificatePng,
   onPrintBatchCards,
 }: StudioWorkspaceProps) {
+  const canEdit = Boolean(permissions.createEditCards);
+  const canPrint = Boolean(permissions.printAndExport);
+  const canDesign = Boolean(permissions.designTemplates);
+  const canManageSettings = Boolean(permissions.manageIssuerSettings);
+
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const a4ViewportRef = useRef<HTMLDivElement | null>(null);
   const [a4Scale, setA4Scale] = useState(0.75);
@@ -282,6 +292,7 @@ export function StudioWorkspace({
             <button
               type="button"
               className="btn btn-gold btn-sm"
+              disabled={!canEdit}
               onClick={onLoadDemoOne}
               title="เติมข้อมูลตัวอย่างลงในแบบฟอร์ม"
             >
@@ -290,6 +301,7 @@ export function StudioWorkspace({
             <button
               type="button"
               className="btn btn-secondary btn-sm"
+              disabled={!canEdit}
               onClick={onResetForm}
               title="สร้างรายการใหม่ / ล้างฟอร์ม"
             >
@@ -322,7 +334,7 @@ export function StudioWorkspace({
               value={currentCardIndex >= 0 ? draft.id : '__new__'}
               onChange={(e) => {
                 if (e.target.value === '__new__') {
-                  onResetForm();
+                  if (canEdit) onResetForm();
                 } else {
                   const target = allCards.find((c) => c.id === e.target.value);
                   if (target) onSelectExistingCard(target);
@@ -361,6 +373,26 @@ export function StudioWorkspace({
         )}
 
         <div className="panel-body form-stack">
+          {!canEdit && (
+            <div className="permission-readonly-banner" role="status">
+              <Lock size={15} />
+              <span>
+                บัญชีนี้ไม่มีสิทธิ์ <strong>เพิ่ม/แก้ไขข้อมูลบัตร</strong> — สามารถเลือกดูข้อมูลและตัวอย่างเอกสารได้เท่านั้น
+              </span>
+            </div>
+          )}
+          <fieldset
+            disabled={!canEdit}
+            style={{
+              border: 0,
+              padding: 0,
+              margin: 0,
+              minWidth: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 14,
+            }}
+          >
           {/* Collapsible Saved Form Draft Vault */}
           {vaultOpen && (
             <div className="draft-vault-card" aria-label="คลังข้อมูลร่างที่บันทึกไว้">
@@ -1080,6 +1112,7 @@ export function StudioWorkspace({
               </div>
             )}
           </div>
+          </fieldset>
         </div>
 
         {/* Always-Visible Sticky Save Footer */}
@@ -1087,6 +1120,7 @@ export function StudioWorkspace({
           <button
             type="button"
             className="btn btn-secondary btn-lg"
+            disabled={!canEdit}
             onClick={() => onSaveToDraftVault(draftTitleInput.trim() || undefined)}
             title="บันทึกพักข้อมูลฟอร์มนี้ไว้ในคลังร่าง (ยังไม่ลงทะเบียน)"
           >
@@ -1096,7 +1130,7 @@ export function StudioWorkspace({
             type="button"
             className="btn btn-primary btn-lg"
             style={{ flex: 1 }}
-            disabled={!draft.fullName.trim()}
+            disabled={!canEdit || !draft.fullName.trim()}
             onClick={() => onSaveCard(false)}
           >
             <Save size={15} />
@@ -1106,7 +1140,7 @@ export function StudioWorkspace({
             <button
               type="button"
               className="btn btn-soft btn-lg"
-              disabled={!draft.fullName.trim()}
+              disabled={!canEdit || !draft.fullName.trim()}
               onClick={() => onSaveCard(true)}
               title="บันทึกเป็นบัตรใบใหม่โดยไม่ทับรายการเดิม"
             >
@@ -1211,6 +1245,7 @@ export function StudioWorkspace({
               <button
                 type="button"
                 className={`btn btn-sm ${tpl.showQrCode ? 'btn-primary' : 'btn-secondary'}`}
+                disabled={!canDesign}
                 onClick={() => onPatchTemplate('showQrCode', !tpl.showQrCode)}
                 title="เปิด/ปิด QR Code ด้านหลังบัตร (ข้างบนหัวข้อ บัตรหมดอายุ)"
               >
@@ -1219,6 +1254,7 @@ export function StudioWorkspace({
               <button
                 type="button"
                 className={`btn btn-sm ${tpl.showWatermark ? 'btn-primary' : 'btn-secondary'}`}
+                disabled={!canDesign}
                 onClick={() => onPatchTemplate('showWatermark', !tpl.showWatermark)}
                 title="เปิด/ปิด ลายน้ำตรา กทม. กลางบัตร"
               >
@@ -1269,7 +1305,12 @@ export function StudioWorkspace({
                 />
               </div>
 
-              <button type="button" className="btn btn-soft btn-sm" onClick={onOpenDesigner}>
+              <button
+                type="button"
+                className="btn btn-soft btn-sm"
+                disabled={!canDesign}
+                onClick={onOpenDesigner}
+              >
                 <Palette size={13} /> แต่งบัตร
               </button>
             </div>
@@ -1291,6 +1332,7 @@ export function StudioWorkspace({
               <button
                 type="button"
                 className="btn btn-soft btn-xs"
+                disabled={!canManageSettings}
                 onClick={onOpenIssuerSignature}
               >
                 <PenTool size={12} /> ลายเซ็นผู้ออกบัตร
@@ -1298,6 +1340,7 @@ export function StudioWorkspace({
               <button
                 type="button"
                 className="btn btn-soft btn-xs"
+                disabled={!canDesign}
                 onClick={onOpenDesigner}
               >
                 <Palette size={12} /> แต่งใบรับรอง
@@ -1485,6 +1528,7 @@ export function StudioWorkspace({
             <button
               type="button"
               className="btn btn-dark btn-sm"
+              disabled={!canPrint}
               onClick={() => onPrintSingleCard(effectivePreviewCard)}
             >
               <Printer size={14} /> พิมพ์บัตรนี้
@@ -1492,6 +1536,7 @@ export function StudioWorkspace({
             <button
               type="button"
               className="btn btn-secondary btn-sm"
+              disabled={!canPrint}
               onClick={() => onDownloadCardPng(effectivePreviewCard)}
             >
               <Download size={14} /> บัตรคู่ PNG
@@ -1499,6 +1544,7 @@ export function StudioWorkspace({
             <button
               type="button"
               className="btn btn-secondary btn-sm"
+              disabled={!canPrint}
               onClick={() => onDownloadCardSidePng(effectivePreviewCard, 'front')}
             >
               หน้าบัตร PNG
@@ -1506,6 +1552,7 @@ export function StudioWorkspace({
             <button
               type="button"
               className="btn btn-secondary btn-sm"
+              disabled={!canPrint}
               onClick={() => onDownloadCardSidePng(effectivePreviewCard, 'back')}
             >
               หลังบัตร PNG
@@ -1516,7 +1563,7 @@ export function StudioWorkspace({
             <button
               type="button"
               className="btn btn-gold btn-sm"
-              disabled={!effectivePreviewCard.fullName.trim()}
+              disabled={!canPrint || !effectivePreviewCard.fullName.trim()}
               onClick={() => onPrintCertificate(effectivePreviewCard)}
             >
               <Printer size={14} /> พิมพ์ใบรับรอง A4
@@ -1524,13 +1571,18 @@ export function StudioWorkspace({
             <button
               type="button"
               className="btn btn-soft btn-sm"
-              disabled={!effectivePreviewCard.fullName.trim()}
+              disabled={!canPrint || !effectivePreviewCard.fullName.trim()}
               onClick={() => onDownloadCertificatePng(effectivePreviewCard)}
             >
               <Download size={14} /> ใบรับรอง PNG
             </button>
             {previewMode === 'a4sheet' && selectedBatchCards.length > 0 && (
-              <button type="button" className="btn btn-primary btn-sm" onClick={onPrintBatchCards}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={!canPrint}
+                onClick={onPrintBatchCards}
+              >
                 <Printer size={14} /> พิมพ์ชุด ({selectedBatchCards.length})
               </button>
             )}

@@ -228,6 +228,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   issuerPosition: DEFAULT_ISSUER_POSITION,
   issuingOffice: DEFAULT_ISSUING_OFFICE,
   issuerSignature: '',
+  backdropStyle: 'bangkok-hybrid',
+  backdropIntensity: 'balanced',
   calibration: {
     offsetXmm: 0,
     offsetYmm: 0,

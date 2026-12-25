@@ -155,12 +155,17 @@ export interface PrintCalibration {
   printLayout: PrintLayoutMode;
 }
 
+export type BackdropStyle = 'bangkok-hybrid' | 'bma-seal' | 'bangkok-skyline' | 'clean';
+export type BackdropIntensity = 'subtle' | 'balanced' | 'rich';
+
 export interface AppSettings {
   logoSrc: string;
   issuerName: string;
   issuerPosition: string;
   issuingOffice: string;
   issuerSignature: string;
+  backdropStyle?: BackdropStyle;
+  backdropIntensity?: BackdropIntensity;
   calibration: PrintCalibration;
   template: CardTemplateConfig;
 }

@@ -3,11 +3,13 @@ import {
   Database,
   Download,
   Image as ImageIcon,
+  Lock,
   PenTool,
   Printer,
   RotateCcw,
   ShieldCheck,
   Sliders,
+  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -18,13 +20,39 @@ import {
   DEFAULT_LOGO_SRC,
   ISSUER_POSITION_PRESETS,
 } from '../data/seedCards';
-import type { AppSettings, CutGuideStyle, PrintLayoutMode, StorageStats } from '../types/card';
+import type {
+  AuthUserRecord,
+  SecurityAuditEntry,
+  SecurityPolicy,
+  UserPermissions,
+} from '../types/auth';
+import type {
+  AppSettings,
+  BackdropIntensity,
+  BackdropStyle,
+  CutGuideStyle,
+  PrintLayoutMode,
+  StorageStats,
+} from '../types/card';
+import { ALL_PERMISSIONS_TRUE, ROLE_PRESET_META } from '../utils/auth';
+import { UserPermissionsPanel } from './UserPermissionsPanel';
 
 interface SettingsWorkspaceProps {
   settings: AppSettings;
   storageStats: StorageStats;
   savedProfilesCount?: number;
   draftVaultCount?: number;
+  permissions?: UserPermissions;
+  currentUser?: AuthUserRecord;
+  users?: AuthUserRecord[];
+  securityPolicy?: SecurityPolicy;
+  auditLog?: SecurityAuditEntry[];
+  onUpdateUsers?: (
+    next: AuthUserRecord[],
+    auditAction?: { action: 'user_created' | 'user_updated' | 'password_changed'; detail: string },
+  ) => void;
+  onUpdatePolicy?: (next: SecurityPolicy) => void;
+  onLockNow?: () => void;
   onUpdateSettings: (next: AppSettings) => void;
   onOpenIssuerSignature: () => void;
   onManualBackup: () => void;
@@ -34,11 +62,26 @@ interface SettingsWorkspaceProps {
   onNotify: (type: 'success' | 'info' | 'warning' | 'error', message: string) => void;
 }
 
+const BACKDROP_OPTIONS: Array<{ id: BackdropStyle; label: string; desc: string }> = [
+  { id: 'bangkok-hybrid', label: 'ตรา กทม. + ทิวทัศน์กรุงเทพฯ', desc: 'แนะนำ · หรูหราเป็นทางการ' },
+  { id: 'bma-seal', label: 'เฉพาะลายน้ำตรา กทม.', desc: 'เรียบง่าย มินิมอล' },
+  { id: 'bangkok-skyline', label: 'เฉพาะเส้นสถานที่กรุงเทพฯ', desc: 'วัดอรุณ · เสาชิงช้า · สะพานพระราม 8' },
+  { id: 'clean', label: 'พื้นเรียบมาตรฐาน', desc: 'ไม่แสดงภาพพื้นหลัง' },
+];
+
 export function SettingsWorkspace({
   settings,
   storageStats,
   savedProfilesCount = 0,
   draftVaultCount = 0,
+  permissions = ALL_PERMISSIONS_TRUE,
+  currentUser,
+  users,
+  securityPolicy,
+  auditLog = [],
+  onUpdateUsers,
+  onUpdatePolicy,
+  onLockNow,
   onUpdateSettings,
   onOpenIssuerSignature,
   onManualBackup,
@@ -51,7 +94,17 @@ export function SettingsWorkspace({
   const systemImportRef = useRef<HTMLInputElement | null>(null);
   const [posDropdownOpen, setPosDropdownOpen] = useState(false);
 
+  const canManageUsers = Boolean(permissions.manageUsers);
+  const canManageIssuer = Boolean(permissions.manageIssuerSettings);
+  const canBackup = Boolean(permissions.backupRestore);
+  const canDelete = Boolean(permissions.deleteCards);
+  const canChangeBackdrop = canManageIssuer || Boolean(permissions.designTemplates);
+
   function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    if (!canManageIssuer) {
+      onNotify('warning', 'บัญชีของคุณไม่มีสิทธิ์เปลี่ยนตราหน่วยงาน');
+      return;
+    }
     const file = e.target.files?.[0];
     e.currentTarget.value = '';
     if (!file) return;
@@ -73,6 +126,10 @@ export function SettingsWorkspace({
     key: K,
     val: AppSettings['calibration'][K],
   ) {
+    if (!canManageIssuer) {
+      onNotify('warning', 'บัญชีของคุณไม่มีสิทธิ์ปรับตั้งค่าระยะพิมพ์');
+      return;
+    }
     onUpdateSettings({
       ...settings,
       calibration: {
@@ -83,6 +140,7 @@ export function SettingsWorkspace({
   }
 
   function updateIssuingOffice(nextOffice: string) {
+    if (!canManageIssuer) return;
     onUpdateSettings({
       ...settings,
       issuingOffice: nextOffice,
@@ -96,8 +154,46 @@ export function SettingsWorkspace({
   const usedKb = Math.round(storageStats.estimatedBytes / 1024);
 
   return (
-    <div className="settings-grid">
-      {/* LEFT COLUMN: AGENCY SEAL + PRINT CALIBRATION */}
+    <div className="form-stack">
+      {/* FULL-WIDTH RBAC & SECURITY PANEL */}
+      {canManageUsers && currentUser && users && securityPolicy && onUpdateUsers && onUpdatePolicy && onLockNow ? (
+        <UserPermissionsPanel
+          currentUser={currentUser}
+          users={users}
+          securityPolicy={securityPolicy}
+          auditLog={auditLog}
+          onUpdateUsers={onUpdateUsers}
+          onUpdatePolicy={onUpdatePolicy}
+          onLockNow={onLockNow}
+          onNotify={onNotify}
+        />
+      ) : (
+        currentUser && (
+          <section className="panel-card" aria-label="สถานะสิทธิ์บัญชีของคุณ">
+            <div className="panel-header">
+              <div>
+                <div className="panel-title-row">
+                  <h2 className="panel-title">บัญชีที่กำลังใช้งาน: {currentUser.username}</h2>
+                  <span className="cat-badge upload">
+                    {ROLE_PRESET_META[currentUser.rolePreset].shortLabel}
+                  </span>
+                </div>
+                <p className="panel-subtitle">
+                  บัญชีของคุณไม่ได้รับสิทธิ์จัดการผู้ใช้รายอื่น (Manage Users) สามารถใช้งานตามสิทธิ์ที่ได้รับมอบหมายได้ทันที
+                </p>
+              </div>
+              {onLockNow && (
+                <button type="button" className="btn btn-soft btn-sm" onClick={onLockNow}>
+                  <Lock size={13} /> ล็อกหน้าจอ
+                </button>
+              )}
+            </div>
+          </section>
+        )
+      )}
+
+      <div className="settings-grid">
+      {/* LEFT COLUMN: AGENCY SEAL + BACKDROP THEME + PRINT CALIBRATION */}
       <div className="settings-column">
         <section className="panel-card">
           <div className="panel-header">
@@ -144,6 +240,7 @@ export function SettingsWorkspace({
               <button
                 type="button"
                 className="btn btn-primary"
+                disabled={!canManageIssuer}
                 onClick={() => logoInputRef.current?.click()}
               >
                 <ImageIcon size={15} /> เปลี่ยนตราสัญลักษณ์
@@ -152,6 +249,7 @@ export function SettingsWorkspace({
                 <button
                   type="button"
                   className="btn btn-secondary"
+                  disabled={!canManageIssuer}
                   onClick={() => {
                     onUpdateSettings({ ...settings, logoSrc: DEFAULT_LOGO_SRC });
                     onNotify('info', 'กลับไปใช้ตรากรุงเทพมหานครตั้งต้นแล้ว');
@@ -162,8 +260,73 @@ export function SettingsWorkspace({
               )}
             </div>
             <p className="field-hint">
-              ตราสัญลักษณ์นี้จะแสดงทั้งบนด้านหลังบัตรประจำตัวและส่วนหัวของใบรับรอง A4 ทุกใบ
+              ตราสัญลักษณ์นี้จะแสดงทั้งบนด้านหลังบัตรประจำตัว ส่วนหัวใบรับรอง A4 และลายน้ำพื้นหลังเว็บ
             </p>
+          </div>
+        </section>
+
+        {/* WEBSITE BACKDROP UX/UI SETTINGS */}
+        <section className="panel-card">
+          <div className="panel-header">
+            <div>
+              <div className="panel-title-row">
+                <h2 className="panel-title">ภาพพื้นหลังหน้าเว็บ กทม. (UX / UI)</h2>
+                <span className="cat-badge edit">ธีมหน้าเว็บ</span>
+              </div>
+              <p className="panel-subtitle">
+                ตกแต่งพื้นหลังหน้าเว็บด้วยตรากรุงเทพฯ และภาพเส้นขอบฟ้าสถานที่สำคัญ (ไม่ติดเวลาพิมพ์ A4)
+              </p>
+            </div>
+            <Sparkles size={18} color="var(--brand-primary)" />
+          </div>
+
+          <div className="panel-body form-stack">
+            <div className="backdrop-picker-grid">
+              {BACKDROP_OPTIONS.map((opt) => {
+                const active = (settings.backdropStyle || 'bangkok-hybrid') === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={!canChangeBackdrop}
+                    className={`backdrop-option-btn ${active ? 'active' : ''}`}
+                    onClick={() => {
+                      onUpdateSettings({ ...settings, backdropStyle: opt.id });
+                      onNotify('info', `เปลี่ยนภาพพื้นหลังเป็น "${opt.label}" แล้ว`);
+                    }}
+                  >
+                    <strong>{opt.label}</strong>
+                    <span>{opt.desc}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="field-group">
+              <span className="field-label">ระดับความชัดเจนของภาพพื้นหลัง</span>
+              <div className="segmented-control" style={{ width: '100%' }}>
+                {(
+                  [
+                    ['subtle', 'อ่อนนุ่ม (มินิมอล)'],
+                    ['balanced', 'ปานกลาง (แนะนำ)'],
+                    ['rich', 'คมชัดเด่น'],
+                  ] as [BackdropIntensity, string][]
+                ).map(([lvl, label]) => (
+                  <button
+                    key={lvl}
+                    type="button"
+                    disabled={!canChangeBackdrop}
+                    className={`segmented-btn ${
+                      (settings.backdropIntensity || 'balanced') === lvl ? 'active' : ''
+                    }`}
+                    style={{ flex: 1 }}
+                    onClick={() => onUpdateSettings({ ...settings, backdropIntensity: lvl })}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         </section>
 
@@ -196,6 +359,7 @@ export function SettingsWorkspace({
                   min={-6}
                   max={6}
                   step={0.5}
+                  disabled={!canManageIssuer}
                   value={settings.calibration.offsetXmm}
                   onChange={(e) => updateCalibration('offsetXmm', Number(e.target.value))}
                 />
@@ -212,6 +376,7 @@ export function SettingsWorkspace({
                   min={-6}
                   max={6}
                   step={0.5}
+                  disabled={!canManageIssuer}
                   value={settings.calibration.offsetYmm}
                   onChange={(e) => updateCalibration('offsetYmm', Number(e.target.value))}
                 />
@@ -230,6 +395,7 @@ export function SettingsWorkspace({
                   <button
                     key={mode}
                     type="button"
+                    disabled={!canManageIssuer}
                     className={`segmented-btn ${
                       settings.calibration.printLayout === mode ? 'active' : ''
                     }`}
@@ -258,6 +424,7 @@ export function SettingsWorkspace({
                   <button
                     key={mode}
                     type="button"
+                    disabled={!canManageIssuer}
                     className={`segmented-btn ${
                       settings.calibration.cutGuide === mode ? 'active' : ''
                     }`}
@@ -278,11 +445,12 @@ export function SettingsWorkspace({
                 fontSize: 13,
                 fontWeight: 500,
                 color: 'var(--ink-body)',
-                cursor: 'pointer',
+                cursor: canManageIssuer ? 'pointer' : 'not-allowed',
               }}
             >
               <input
                 type="checkbox"
+                disabled={!canManageIssuer}
                 checked={settings.calibration.showSignatureOnCert}
                 onChange={(e) => updateCalibration('showSignatureOnCert', e.target.checked)}
                 style={{ width: 16, height: 16, accentColor: 'var(--brand-primary)' }}
@@ -350,6 +518,7 @@ export function SettingsWorkspace({
                 id="setting-issuerName"
                 type="text"
                 className="input-control"
+                disabled={!canManageIssuer}
                 value={settings.issuerName}
                 onChange={(e) => onUpdateSettings({ ...settings, issuerName: e.target.value })}
                 placeholder="เช่น นางสาวสมหญิง ใจดี"
@@ -368,8 +537,9 @@ export function SettingsWorkspace({
                   aria-expanded={posDropdownOpen}
                   aria-controls="settings-issuer-pos-listbox"
                   className="input-control"
+                  disabled={!canManageIssuer}
                   value={settings.issuerPosition}
-                  onFocus={() => setPosDropdownOpen(true)}
+                  onFocus={() => canManageIssuer && setPosDropdownOpen(true)}
                   onBlur={() => setTimeout(() => setPosDropdownOpen(false), 180)}
                   onChange={(e) => {
                     onUpdateSettings({ ...settings, issuerPosition: e.target.value });
@@ -380,15 +550,16 @@ export function SettingsWorkspace({
                 <button
                   type="button"
                   className="combobox-toggle-btn"
+                  disabled={!canManageIssuer}
                   aria-label="แสดงรายการตำแหน่งผู้ออกบัตร"
                   onMouseDown={(e) => {
                     e.preventDefault();
-                    setPosDropdownOpen((v) => !v);
+                    if (canManageIssuer) setPosDropdownOpen((v) => !v);
                   }}
                 >
                   <ChevronDown size={15} />
                 </button>
-                {posDropdownOpen && (
+                {posDropdownOpen && canManageIssuer && (
                   <ul id="settings-issuer-pos-listbox" role="listbox" className="combobox-menu">
                     {ISSUER_POSITION_PRESETS.map((pos) => (
                       <li key={pos} role="presentation">
@@ -422,6 +593,7 @@ export function SettingsWorkspace({
                 id="setting-issuingOffice"
                 type="text"
                 className="input-control"
+                disabled={!canManageIssuer}
                 value={settings.issuingOffice}
                 onChange={(e) => updateIssuingOffice(e.target.value)}
                 placeholder={DEFAULT_ISSUING_OFFICE}
@@ -431,7 +603,7 @@ export function SettingsWorkspace({
             <div className="field-group">
               <div className="field-label-row">
                 <span className="field-label">ลายเซ็นผู้ออกบัตร (ใช้กับทุกบัตร)</span>
-                {settings.issuerSignature && (
+                {settings.issuerSignature && canManageIssuer && (
                   <button
                     type="button"
                     className="field-action-link"
@@ -480,7 +652,12 @@ export function SettingsWorkspace({
                     <span style={{ fontSize: 11, color: 'var(--ink-subtle)' }}>ยังไม่มีลายเซ็น</span>
                   )}
                 </div>
-                <button type="button" className="btn btn-primary btn-sm" onClick={onOpenIssuerSignature}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={!canManageIssuer}
+                  onClick={onOpenIssuerSignature}
+                >
                   <PenTool size={14} />{' '}
                   {settings.issuerSignature ? 'แก้ไข / เปลี่ยนลายเซ็น' : 'เซ็นชื่อหรืออัปโหลดลายเซ็น'}
                 </button>
@@ -561,7 +738,7 @@ export function SettingsWorkspace({
               <button
                 type="button"
                 className="btn btn-soft"
-                disabled={storageStats.cardCount === 0}
+                disabled={!canBackup || storageStats.cardCount === 0}
                 onClick={onManualBackup}
               >
                 <Download size={15} /> ดาวน์โหลดสำรองรายชื่อบัตร (JSON)
@@ -571,6 +748,7 @@ export function SettingsWorkspace({
                 <button
                   type="button"
                   className="btn btn-primary"
+                  disabled={!canBackup}
                   onClick={onExportFullSystem}
                 >
                   <Download size={15} /> สำรองข้อมูล + การออกแบบทั้งระบบ (.json)
@@ -593,6 +771,7 @@ export function SettingsWorkspace({
                   <button
                     type="button"
                     className="btn btn-secondary"
+                    disabled={!canBackup}
                     onClick={() => systemImportRef.current?.click()}
                   >
                     <Upload size={15} /> กู้คืนทั้งระบบจากไฟล์สำรอง (.json)
@@ -622,7 +801,7 @@ export function SettingsWorkspace({
               type="button"
               className="btn btn-danger-outline"
               style={{ width: '100%' }}
-              disabled={storageStats.cardCount === 0}
+              disabled={!canDelete || storageStats.cardCount === 0}
               onClick={onClearAllCards}
             >
               <Trash2 size={15} /> ล้างรายการบัตรทั้งหมด ({storageStats.cardCount} รายการ)
@@ -630,6 +809,7 @@ export function SettingsWorkspace({
           </div>
         </section>
       </div>
+    </div>
     </div>
   );
 }

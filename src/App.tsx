@@ -10,6 +10,8 @@ import {
   FileSpreadsheet,
   IdCard,
   ImagePlus,
+  Lock,
+  LogOut,
   Palette,
   PenTool,
   Plus,
@@ -19,14 +21,17 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Upload,
+  User,
   Wand2,
   XCircle,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppBackdrop } from './components/AppBackdrop';
 import { BatchImportWorkspace } from './components/BatchImportWorkspace';
 import { CardDesignerWorkspace } from './components/CardDesignerWorkspace';
 import { ConfirmDialog } from './components/ConfirmDialog';
+import { LoginScreen } from './components/LoginScreen';
 import { BatchPrintSheets } from './components/OfficialDocuments';
 import { PhotoCropModal } from './components/PhotoCropModal';
 import { RegistryWorkspace } from './components/RegistryWorkspace';
@@ -41,6 +46,16 @@ import {
   createDemoCards,
 } from './data/seedCards';
 import type {
+  AuthSession,
+  AuthUserRecord,
+  LoginAttemptState,
+  PermissionKey,
+  SecurityAuditAction,
+  SecurityAuditEntry,
+  SecurityPolicy,
+  UserPermissions,
+} from './types/auth';
+import type {
   AppSettings,
   CardStatus,
   CardTemplateConfig,
@@ -51,6 +66,22 @@ import type {
   VolunteerCard,
   WorkspaceTab,
 } from './types/card';
+import {
+  ALL_PERMISSIONS_TRUE,
+  ROLE_PRESET_META,
+  appendAuditLog,
+  clearActiveSession,
+  ensureSeededAuthUsers,
+  loadActiveSession,
+  loadAuditLog,
+  loadLoginAttemptState,
+  loadSecurityPolicy,
+  saveActiveSession,
+  saveAuthUsers,
+  saveLoginAttemptState,
+  saveSecurityPolicy,
+  verifyUserPassword,
+} from './utils/auth';
 import {
   downloadCardPairPng,
   downloadCardSidePng,
@@ -199,14 +230,25 @@ const WORKSPACE_STEPS: SidebarStepMeta[] = [
     num: '05',
     category: 'edit',
     categoryLabel: 'แก้ไข',
-    title: 'ตั้งค่าหน่วยงาน & ระยะพิมพ์',
-    shortTitle: 'ตั้งค่า',
-    subtitle: 'ผู้ออกบัตร ลายเซ็น ระยะ X/Y',
+    title: 'ตั้งค่า & สิทธิ์ผู้ใช้งาน',
+    shortTitle: 'ตั้งค่า/สิทธิ์',
+    subtitle: 'ผู้ใช้ รหัสผ่าน พื้นหลัง ระยะพิมพ์',
   },
 ];
 
 export function App() {
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
+
+  // Authentication & RBAC state
+  const [authReady, setAuthReady] = useState(false);
+  const [authUsers, setAuthUsers] = useState<AuthUserRecord[]>([]);
+  const [activeSession, setActiveSession] = useState<AuthSession | null>(() => loadActiveSession());
+  const [securityPolicy, setSecurityPolicy] = useState<SecurityPolicy>(() => loadSecurityPolicy());
+  const [loginAttempts, setLoginAttempts] = useState<LoginAttemptState>(() => loadLoginAttemptState());
+  const [auditLog, setAuditLog] = useState<SecurityAuditEntry[]>(() => loadAuditLog());
+  const [lockedNotice, setLockedNotice] = useState<string | null>(null);
+  const lastActivityRef = useRef<number>(0);
+
   const [savedProfiles, setSavedProfiles] = useState<SavedTemplateProfile[]>(() =>
     loadSavedTemplateProfiles(),
   );
@@ -275,6 +317,208 @@ export function App() {
       setToasts((prev) => prev.filter((item) => item.id !== id));
     }, 3200);
   }, []);
+
+  const recordAudit = useCallback(
+    (username: string, action: SecurityAuditAction, detail: string) => {
+      setAuditLog(appendAuditLog(username, action, detail));
+    },
+    [],
+  );
+
+  useEffect(() => {
+    let active = true;
+    void ensureSeededAuthUsers().then((seeded) => {
+      if (!active) return;
+      setAuthUsers(seeded);
+      setAuthReady(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const currentUser = useMemo<AuthUserRecord | null>(() => {
+    if (!activeSession) return null;
+    return authUsers.find((u) => u.id === activeSession.userId && u.isActive) || null;
+  }, [activeSession, authUsers]);
+
+  const permissions = useMemo<UserPermissions>(
+    () => (currentUser ? currentUser.permissions : ALL_PERMISSIONS_TRUE),
+    [currentUser],
+  );
+
+  const can = useCallback(
+    (perm: PermissionKey) => Boolean(currentUser && currentUser.permissions[perm]),
+    [currentUser],
+  );
+
+  const canAccessTab = useCallback(
+    (tab: WorkspaceTab) => {
+      if (!currentUser) return false;
+      if (tab === 'studio' || tab === 'registry') return true;
+      if (tab === 'designer') return can('designTemplates');
+      if (tab === 'batch') return can('batchImport');
+      if (tab === 'settings') {
+        return can('manageIssuerSettings') || can('backupRestore') || can('manageUsers');
+      }
+      return true;
+    },
+    [can, currentUser],
+  );
+
+  const handleLockScreen = useCallback(
+    (reason: 'manual' | 'idle' = 'manual') => {
+      if (currentUser) {
+        recordAudit(
+          currentUser.username,
+          'lock_screen',
+          reason === 'idle' ? 'ล็อกหน้าจออัตโนมัติเมื่อไม่ได้ใช้งาน' : 'ผู้ใช้งานสั่งล็อกหน้าจอชั่วคราว',
+        );
+      }
+      clearActiveSession();
+      setActiveSession(null);
+      setLockedNotice(
+        reason === 'idle'
+          ? `ระบบล็อกหน้าจออัตโนมัติเนื่องจากไม่มีการเคลื่อนไหวเกิน ${securityPolicy.idleLockMinutes} นาที`
+          : 'ล็อกหน้าจอเพื่อความปลอดภัยแล้ว กรุณากรอกรหัสผ่านเพื่อใช้งานต่อ',
+      );
+    },
+    [currentUser, recordAudit, securityPolicy.idleLockMinutes],
+  );
+
+  const handleLogout = useCallback(() => {
+    if (currentUser) {
+      recordAudit(currentUser.username, 'logout', 'ออกจากระบบอย่างปลอดภัย');
+    }
+    clearActiveSession();
+    setActiveSession(null);
+    setLockedNotice(null);
+  }, [currentUser, recordAudit]);
+
+  useEffect(() => {
+    if (!currentUser || securityPolicy.idleLockMinutes <= 0) return;
+    lastActivityRef.current = Date.now();
+    const touch = () => {
+      lastActivityRef.current = Date.now();
+    };
+    const events: Array<keyof WindowEventMap> = [
+      'mousemove',
+      'mousedown',
+      'keydown',
+      'scroll',
+      'touchstart',
+    ];
+    events.forEach((evt) => window.addEventListener(evt, touch, { passive: true }));
+    const timer = window.setInterval(() => {
+      const limitMs = securityPolicy.idleLockMinutes * 60_000;
+      if (Date.now() - lastActivityRef.current >= limitMs) {
+        handleLockScreen('idle');
+      }
+    }, 15_000);
+    return () => {
+      events.forEach((evt) => window.removeEventListener(evt, touch));
+      window.clearInterval(timer);
+    };
+  }, [currentUser, securityPolicy.idleLockMinutes, handleLockScreen]);
+
+  async function handleLogin(
+    username: string,
+    password: string,
+    rememberMe: boolean,
+  ): Promise<{ ok: boolean; error?: string }> {
+    const nowMs = Date.now();
+    const cleanAttempt =
+      loginAttempts.lockedUntilMs > 0 && nowMs >= loginAttempts.lockedUntilMs
+        ? { failedCount: 0, lockedUntilMs: 0 }
+        : loginAttempts;
+
+    if (cleanAttempt.lockedUntilMs > nowMs) {
+      const secLeft = Math.ceil((cleanAttempt.lockedUntilMs - nowMs) / 1000);
+      return { ok: false, error: `บัญชีถูกล็อกชั่วคราว กรุณารออีก ${secLeft} วินาที` };
+    }
+
+    const usersList = authUsers.length > 0 ? authUsers : await ensureSeededAuthUsers();
+    const target = usersList.find(
+      (u) => u.username.toLowerCase() === username.trim().toLowerCase(),
+    );
+
+    if (!target) {
+      const nextCount = cleanAttempt.failedCount + 1;
+      const shouldLock = nextCount >= securityPolicy.maxFailedAttempts;
+      const nextAttempt: LoginAttemptState = {
+        failedCount: shouldLock ? 0 : nextCount,
+        lockedUntilMs: shouldLock ? nowMs + securityPolicy.lockoutSeconds * 1000 : 0,
+      };
+      setLoginAttempts(nextAttempt);
+      saveLoginAttemptState(nextAttempt);
+      recordAudit(username.trim() || 'unknown', 'login_failed', 'ไม่พบบัญชีผู้ใช้งานนี้ในระบบ');
+      return { ok: false, error: 'ชื่อผู้ใช้งานหรือรหัสผ่านไม่ถูกต้อง' };
+    }
+
+    if (!target.isActive) {
+      recordAudit(target.username, 'login_failed', 'พยายามเข้าสู่ระบบด้วยบัญชีที่ถูกระงับ');
+      return {
+        ok: false,
+        error: 'บัญชีผู้ใช้งานนี้ถูกระงับการใช้งานชั่วคราว กรุณาติดต่อผู้ดูแลระบบ',
+      };
+    }
+
+    const verified = await verifyUserPassword(target, password);
+    if (!verified) {
+      const nextCount = cleanAttempt.failedCount + 1;
+      const shouldLock = nextCount >= securityPolicy.maxFailedAttempts;
+      const nextAttempt: LoginAttemptState = {
+        failedCount: shouldLock ? 0 : nextCount,
+        lockedUntilMs: shouldLock ? nowMs + securityPolicy.lockoutSeconds * 1000 : 0,
+      };
+      setLoginAttempts(nextAttempt);
+      saveLoginAttemptState(nextAttempt);
+      recordAudit(target.username, 'login_failed', 'รหัสผ่านไม่ถูกต้อง');
+      return { ok: false, error: 'ชื่อผู้ใช้งานหรือรหัสผ่านไม่ถูกต้อง' };
+    }
+
+    const nowIso = new Date().toISOString();
+    const resetAttempts: LoginAttemptState = { failedCount: 0, lockedUntilMs: 0 };
+    setLoginAttempts(resetAttempts);
+    saveLoginAttemptState(resetAttempts);
+
+    const updatedUsers = usersList.map((u) =>
+      u.id === target.id ? { ...u, lastLoginAt: nowIso } : u,
+    );
+    setAuthUsers(updatedUsers);
+    saveAuthUsers(updatedUsers);
+
+    const session: AuthSession = {
+      userId: target.id,
+      username: target.username,
+      loggedInAt: nowIso,
+      lastActiveAt: nowIso,
+      rememberMe,
+    };
+    saveActiveSession(session);
+    setActiveSession(session);
+    setLockedNotice(null);
+    lastActivityRef.current = nowMs;
+    recordAudit(
+      target.username,
+      'login_success',
+      `เข้าสู่ระบบสำเร็จ (${ROLE_PRESET_META[target.rolePreset].shortLabel})`,
+    );
+
+    if (
+      (activeTab === 'designer' && !target.permissions.designTemplates) ||
+      (activeTab === 'batch' && !target.permissions.batchImport) ||
+      (activeTab === 'settings' &&
+        !target.permissions.manageIssuerSettings &&
+        !target.permissions.backupRestore &&
+        !target.permissions.manageUsers)
+    ) {
+      setActiveTab('studio');
+    }
+
+    notify('success', `ยินดีต้อนรับ ${target.displayName}`);
+    return { ok: true };
+  }
 
   useEffect(() => {
     let active = true;
@@ -386,9 +630,16 @@ export function App() {
   const printPerPage = settings.calibration.printLayout === 'duplex-separate' ? 10 : 5;
 
   function triggerPrintCards(targetCards: VolunteerCard[]) {
+    if (!can('printAndExport')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์สั่งพิมพ์บัตร A4');
+      return;
+    }
     if (targetCards.length === 0) {
       notify('warning', 'กรุณาเลือกรายการบัตรที่ต้องการพิมพ์ก่อน');
       return;
+    }
+    if (currentUser) {
+      recordAudit(currentUser.username, 'printed', `สั่งพิมพ์บัตร อสส. A4 จำนวน ${targetCards.length} ใบ`);
     }
     setPrintQueue(targetCards);
     if (targetCards.length > printPerPage) {
@@ -403,6 +654,10 @@ export function App() {
   }
 
   function handleSaveDraft(asNew = false) {
+    if (!can('createEditCards')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์เพิ่มหรือแก้ไขข้อมูลบัตร');
+      return;
+    }
     if (!draft.fullName.trim()) {
       notify('warning', 'กรุณาระบุชื่อ - สกุลก่อนบันทึก');
       return;
@@ -435,6 +690,13 @@ export function App() {
     );
     setDraft(nextRecord);
     setSelectedIds((prev) => (prev.includes(recordId) ? prev : [recordId, ...prev]));
+    if (currentUser) {
+      recordAudit(
+        currentUser.username,
+        'card_saved',
+        `${exists ? 'อัปเดต' : 'เพิ่ม'}ข้อมูลบัตร "${nextRecord.fullName}"`,
+      );
+    }
     notify(
       'success',
       exists ? `อัปเดตข้อมูล "${nextRecord.fullName}" แล้ว` : `บันทึก "${nextRecord.fullName}" ลงทะเบียนแล้ว`,
@@ -455,11 +717,19 @@ export function App() {
   }
 
   function handleResetForm() {
+    if (!can('createEditCards')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์สร้างรายการใหม่');
+      return;
+    }
     setDraft(buildBlankCardWithDefaults());
     notify('info', 'เปิดแบบฟอร์มสำหรับบันทึกรายการใหม่แล้ว');
   }
 
   function handleLoadDemoOne() {
+    if (!can('createEditCards')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์แก้ไขข้อมูลในฟอร์ม');
+      return;
+    }
     const sample = createDemoCards()[0];
     setDraft({
       ...sample,
@@ -470,6 +740,10 @@ export function App() {
   }
 
   function handleLoadDemo5() {
+    if (!can('createEditCards')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์เพิ่มรายการบัตร');
+      return;
+    }
     const samples = createDemoCards();
     setCards((prev) => [...samples, ...prev]);
     setSelectedIds(samples.map((c) => c.id));
@@ -478,12 +752,17 @@ export function App() {
   }
 
   function handleGenerateNextNumberForDraft() {
+    if (!can('createEditCards')) return;
     const nextNum = getNextCardNumber(cards, draft.issueDate);
     setDraft((prev) => ({ ...prev, cardNumber: nextNum }));
     notify('success', `สร้างเลขที่บัตรอัตโนมัติ: ${nextNum}`);
   }
 
   function handleAutoNumberMissing() {
+    if (!can('createEditCards')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์แก้ไขเลขที่บัตร');
+      return;
+    }
     const beYear = new Date().getFullYear() + 543;
     const suffix = `/${beYear}`;
     let maxSeq = 0;
@@ -518,6 +797,10 @@ export function App() {
   }
 
   function handleComputeMissingExpiry() {
+    if (!can('createEditCards')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์แก้ไขวันหมดอายุ');
+      return;
+    }
     let updatedCount = 0;
     const updated = cards.map((c) => {
       if (!c.issueDate || c.expiryDate) return c;
@@ -536,6 +819,10 @@ export function App() {
   }
 
   function handleExtendExpirySelected() {
+    if (!can('createEditCards')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์ต่ออายุบัตร');
+      return;
+    }
     if (validSelectedIds.length === 0) return;
     const selectedSet = new Set(validSelectedIds);
     const updated = cards.map((c) => {
@@ -579,6 +866,10 @@ export function App() {
   }
 
   function handleDeleteCard(card: VolunteerCard) {
+    if (!can('deleteCards')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์ลบรายการบัตร');
+      return;
+    }
     setConfirmState({
       open: true,
       title: 'ยืนยันการลบข้อมูลบัตร',
@@ -588,6 +879,9 @@ export function App() {
       onConfirm: () => {
         setCards((prev) => prev.filter((c) => c.id !== card.id));
         if (draft.id === card.id) setDraft(createBlankCard());
+        if (currentUser) {
+          recordAudit(currentUser.username, 'card_deleted', `ลบข้อมูลบัตร "${card.fullName}"`);
+        }
         setConfirmState((s) => ({ ...s, open: false }));
         notify('info', `ลบข้อมูลของ "${card.fullName}" แล้ว`);
       },
@@ -595,6 +889,10 @@ export function App() {
   }
 
   function handleDeleteSelected() {
+    if (!can('deleteCards')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์ลบรายการบัตร');
+      return;
+    }
     if (validSelectedIds.length === 0) return;
     const count = validSelectedIds.length;
     setConfirmState({
@@ -607,6 +905,9 @@ export function App() {
         const dropSet = new Set(validSelectedIds);
         setCards((prev) => prev.filter((c) => !dropSet.has(c.id)));
         setSelectedIds([]);
+        if (currentUser) {
+          recordAudit(currentUser.username, 'card_deleted', `ลบรายการบัตรแบบกลุ่ม ${count} รายการ`);
+        }
         setConfirmState((s) => ({ ...s, open: false }));
         notify('info', `ลบข้อมูล ${count} รายการแล้ว`);
       },
@@ -614,6 +915,10 @@ export function App() {
   }
 
   function handleClearAllCards() {
+    if (!can('deleteCards')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์ล้างข้อมูลทะเบียน');
+      return;
+    }
     if (cards.length === 0) return;
     const count = cards.length;
     setConfirmState({
@@ -626,6 +931,9 @@ export function App() {
         setCards([]);
         setSelectedIds([]);
         setDraft(createBlankCard());
+        if (currentUser) {
+          recordAudit(currentUser.username, 'card_deleted', `ล้างข้อมูลทะเบียนทั้งหมด ${count} รายการ`);
+        }
         setConfirmState((s) => ({ ...s, open: false }));
         notify('warning', `ล้างรายการบัตรทั้งหมด ${count} รายการแล้ว`);
       },
@@ -633,6 +941,10 @@ export function App() {
   }
 
   async function handleDownloadSingleCertPng(card: VolunteerCard) {
+    if (!can('printAndExport')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์ส่งออกไฟล์ PNG');
+      return;
+    }
     try {
       const blob = await renderCertificatePngBlob(card, settings);
       const url = URL.createObjectURL(blob);
@@ -651,6 +963,10 @@ export function App() {
   }
 
   async function handleDownloadSelectedCertsZip() {
+    if (!can('printAndExport')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์ส่งออกไฟล์ PNG/ZIP');
+      return;
+    }
     if (selectedCards.length === 0) return;
     try {
       notify('info', `กำลังสร้างไฟล์ภาพใบรับรอง ${selectedCards.length} รายการ...`);
@@ -668,6 +984,10 @@ export function App() {
   }
 
   async function handleDownloadSelectedCardsZip() {
+    if (!can('printAndExport')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์ส่งออกไฟล์ PNG/ZIP');
+      return;
+    }
     if (selectedCards.length === 0) return;
     try {
       notify('info', `กำลังสร้างไฟล์ภาพบัตร 300 DPI ${selectedCards.length} รายการ...`);
@@ -685,6 +1005,10 @@ export function App() {
   }
 
   async function handleDownloadCardPng(card: VolunteerCard) {
+    if (!can('printAndExport')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์ดาวน์โหลดภาพบัตร PNG');
+      return;
+    }
     try {
       await downloadCardPairPng(card, settings);
       notify('success', `ดาวน์โหลดภาพบัตร 300 DPI ของ ${card.fullName || 'ผู้ถือบัตร'} แล้ว`);
@@ -695,6 +1019,10 @@ export function App() {
   }
 
   async function handleDownloadCardSidePng(card: VolunteerCard, side: 'front' | 'back') {
+    if (!can('printAndExport')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์ดาวน์โหลดภาพบัตร PNG');
+      return;
+    }
     try {
       await downloadCardSidePng(card, settings, side);
       notify('success', `ดาวน์โหลด${side === 'front' ? 'หน้าบัตร' : 'หลังบัตร'} PNG สำเร็จ`);
@@ -705,6 +1033,13 @@ export function App() {
   }
 
   function handlePrintCertificate(list: VolunteerCard[]) {
+    if (!can('printAndExport')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์สั่งพิมพ์ใบรับรอง');
+      return;
+    }
+    if (currentUser) {
+      recordAudit(currentUser.username, 'printed', `สั่งพิมพ์ใบรับรอง A4 จำนวน ${list.length} ใบ`);
+    }
     const res = printCertificatesWindow(list, settings);
     if (!res.ok && res.error) notify('error', res.error);
   }
@@ -719,6 +1054,10 @@ export function App() {
     updater: (prev: AppSettings) => AppSettings,
     forceNewCheckpoint = false,
   ) {
+    if (!can('designTemplates') && !can('manageIssuerSettings')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์แก้ไขแม่แบบหรือตั้งค่าหน่วยงาน');
+      return;
+    }
     const now = Date.now();
     if (forceNewCheckpoint || now - lastHistoryPushTimeRef.current > 800) {
       setDesignHistory((hist) => [...hist.slice(-24), settings]);
@@ -729,6 +1068,7 @@ export function App() {
   }
 
   function handleUndoDesign() {
+    if (!can('designTemplates')) return;
     if (designHistory.length === 0) return;
     const previous = designHistory[designHistory.length - 1];
     lastHistoryPushTimeRef.current = 0;
@@ -742,6 +1082,10 @@ export function App() {
     key: K,
     value: CardTemplateConfig[K],
   ) {
+    if (!can('designTemplates')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์แก้ไขรูปแบบบัตร');
+      return;
+    }
     const isDiscreteControl = typeof value === 'boolean' || key === 'certFrameStyle' || key === 'certFrameColor' || key === 'visualTheme' || key === 'themeAccent' || key === 'logoAlign' || key === 'photoShape' || key === 'cardFont' || key === 'numeralStyle' || key === 'qrContentMode';
     updateSettingsWithHistory(
       (prev) => ({
@@ -757,6 +1101,7 @@ export function App() {
   }
 
   function handleApplyPreset(preset: CardStylePreset) {
+    if (!can('designTemplates')) return;
     updateSettingsWithHistory(
       (prev) => ({
         ...prev,
@@ -782,6 +1127,10 @@ export function App() {
   }
 
   function handleSaveTemplateProfile(name: string, includesFullSetup = true) {
+    if (!can('designTemplates')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์บันทึกชุดแม่แบบ');
+      return;
+    }
     const now = new Date().toISOString();
     const newProfile: SavedTemplateProfile = {
       id: crypto.randomUUID(),
@@ -804,6 +1153,7 @@ export function App() {
   }
 
   function handleUpdateTemplateProfile(profileId: string, includesFullSetup = true) {
+    if (!can('designTemplates') && !can('manageIssuerSettings')) return;
     const now = new Date().toISOString();
     let updatedName = '';
     setSavedProfiles((prev) =>
@@ -830,6 +1180,7 @@ export function App() {
   }
 
   function handleDuplicateTemplateProfile(profile: SavedTemplateProfile) {
+    if (!can('designTemplates')) return;
     const now = new Date().toISOString();
     const copy: SavedTemplateProfile = {
       ...profile,
@@ -844,6 +1195,7 @@ export function App() {
   }
 
   function handleLoadTemplateProfile(profile: SavedTemplateProfile) {
+    if (!can('designTemplates')) return;
     setDesignHistory((hist) => [...hist.slice(-24), settings]);
     const bundle = profile.designBundle;
     setSettings((prev) => ({
@@ -868,12 +1220,17 @@ export function App() {
   }
 
   function handleDeleteTemplateProfile(id: string) {
+    if (!can('designTemplates')) return;
     setSavedProfiles((prev) => prev.filter((p) => p.id !== id));
     if (activeProfileId === id) setActiveProfileId(null);
     notify('info', 'ลบแม่แบบที่บันทึกไว้แล้ว');
   }
 
   function handleSaveAllDesign(targetProfileName?: string, includesFullSetup = true) {
+    if (!can('designTemplates') && !can('manageIssuerSettings')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์บันทึกการออกแบบ');
+      return;
+    }
     saveSettings(settings);
     const trimmed = targetProfileName?.trim();
     if (trimmed) {
@@ -896,6 +1253,10 @@ export function App() {
   }
 
   async function handleImportDesignProfile(file: File) {
+    if (!can('designTemplates')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์นำเข้าแม่แบบ');
+      return;
+    }
     try {
       const parsed = await parseDesignProfileJson(file);
       if (!parsed) {
@@ -912,6 +1273,10 @@ export function App() {
   }
 
   function handleSaveToDraftVault(title?: string) {
+    if (!can('createEditCards')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์เก็บร่างข้อมูลบัตร');
+      return;
+    }
     const cleanTitle =
       title?.trim() || draft.fullName.trim() || `แบบร่าง ${draftVault.length + 1}`;
     const item: SavedFormDraft = {
@@ -925,17 +1290,20 @@ export function App() {
   }
 
   function handleLoadFromDraftVault(item: SavedFormDraft) {
+    if (!can('createEditCards')) return;
     setDraft({ ...item.card });
     setActiveTab('studio');
     notify('info', `โหลดข้อมูลร่าง "${item.title}" ขึ้นแบบฟอร์มแล้ว`);
   }
 
   function handleDeleteFromDraftVault(id: string) {
+    if (!can('createEditCards')) return;
     setDraftVault((prev) => prev.filter((d) => d.id !== id));
     notify('info', 'ลบข้อมูลร่างออกจากคลังแล้ว');
   }
 
   function handleSaveRememberedDefaults() {
+    if (!can('createEditCards')) return;
     const nextDefaults: RememberedDefaults = {
       affiliation: draft.affiliation.trim() || undefined,
       position: draft.position.trim() || undefined,
@@ -949,6 +1317,7 @@ export function App() {
   }
 
   function handleApplyRememberedDefaults() {
+    if (!can('createEditCards')) return;
     setDraft((prev) => ({
       ...prev,
       affiliation: rememberedDefaults.affiliation || prev.affiliation,
@@ -962,6 +1331,10 @@ export function App() {
   }
 
   function handleExportFullSystem() {
+    if (!can('backupRestore')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์สำรองข้อมูลทั้งระบบ');
+      return;
+    }
     exportFullSystemJson({
       cards,
       settings,
@@ -973,6 +1346,10 @@ export function App() {
   }
 
   async function handleImportFullSystem(file: File) {
+    if (!can('backupRestore')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์กู้คืนข้อมูลทั้งระบบ');
+      return;
+    }
     try {
       const bundle = await parseFullSystemJson(file);
       if (!bundle) {
@@ -988,6 +1365,13 @@ export function App() {
         setDraft(bundle.cards[0]);
         setSelectedIds(bundle.cards.slice(0, 5).map((c) => c.id));
       }
+      if (currentUser) {
+        recordAudit(
+          currentUser.username,
+          'backup_restored',
+          `กู้คืนระบบจากไฟล์สำรอง (${bundle.cards.length} บัตร)`,
+        );
+      }
       setHasUnsavedDesignChanges(false);
       setLastDesignSavedAt(new Date().toISOString());
       notify(
@@ -1002,15 +1386,16 @@ export function App() {
   const shortcutSaveRef = useRef<() => void>(() => {});
   useEffect(() => {
     shortcutSaveRef.current = () => {
-      if (activeTab === 'designer') {
+      if (!currentUser) return;
+      if (activeTab === 'designer' && can('designTemplates')) {
         handleSaveAllDesign();
-      } else if (activeTab === 'studio') {
+      } else if (activeTab === 'studio' && can('createEditCards')) {
         if (draft.fullName.trim()) {
           handleSaveDraft(false);
         } else {
           handleSaveToDraftVault();
         }
-      } else {
+      } else if (can('manageIssuerSettings') || can('designTemplates')) {
         saveSettings(settings);
         notify('success', 'บันทึกการตั้งค่าล่าสุดเรียบร้อยแล้ว');
       }
@@ -1029,8 +1414,16 @@ export function App() {
   }, []);
 
   function handleAutoFixDraftAndTemplate() {
-    const cardRes = autoFixCardTypography(draft);
-    const tplRes = autoFixTemplateTypography(settings.template);
+    if (!can('createEditCards') && !can('designTemplates')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์แก้ไขข้อความในระบบ');
+      return;
+    }
+    const cardRes = can('createEditCards')
+      ? autoFixCardTypography(draft)
+      : { card: draft, changedFields: [] };
+    const tplRes = can('designTemplates')
+      ? autoFixTemplateTypography(settings.template)
+      : { template: settings.template, changedFields: [] };
     const allFixed = [...cardRes.changedFields, ...tplRes.changedFields];
 
     if (allFixed.length === 0) {
@@ -1052,6 +1445,7 @@ export function App() {
   }
 
   function handleAutoFixTemplateOnly() {
+    if (!can('designTemplates')) return;
     const tplRes = autoFixTemplateTypography(settings.template);
     if (tplRes.changedFields.length === 0) {
       notify('success', 'ข้อความในแม่แบบทั้งหมดถูกต้องครบถ้วนแล้ว');
@@ -1066,6 +1460,7 @@ export function App() {
   }
 
   function handleBatchAttachPhotos(updates: Array<{ id: string; photo: string }>) {
+    if (!can('createEditCards') && !can('batchImport')) return;
     if (updates.length === 0) return;
     const byId = new Map(updates.map((u) => [u.id, u.photo]));
     const now = new Date().toISOString();
@@ -1082,6 +1477,11 @@ export function App() {
   }
 
   function handleQuickPhotoSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    if (!can('createEditCards')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์อัปโหลดรูปผู้ถือบัตร');
+      e.currentTarget.value = '';
+      return;
+    }
     const file = e.target.files?.[0];
     e.currentTarget.value = '';
     if (!file) return;
@@ -1096,6 +1496,11 @@ export function App() {
   }
 
   function handleQuickLogoSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    if (!can('manageIssuerSettings')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์เปลี่ยนตราประจำหน่วยงาน');
+      e.currentTarget.value = '';
+      return;
+    }
     const file = e.target.files?.[0];
     e.currentTarget.value = '';
     if (!file) return;
@@ -1116,8 +1521,45 @@ export function App() {
 
   const effectivePrintCards = printQueue ?? selectedCards;
 
+  if (!authReady) {
+    return (
+      <div className="login-portal-shell">
+        <AppBackdrop
+          logoSrc={settings.logoSrc || DEFAULT_LOGO_SRC}
+          styleMode={settings.backdropStyle}
+          intensity={settings.backdropIntensity}
+          variant="login"
+        />
+        <div className="login-loading-card">กำลังเตรียมระบบความปลอดภัย...</div>
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <LoginScreen
+        logoSrc={settings.logoSrc || DEFAULT_LOGO_SRC}
+        issuingOffice={settings.issuingOffice}
+        backdropStyle={settings.backdropStyle}
+        backdropIntensity={settings.backdropIntensity}
+        lockedMessage={lockedNotice}
+        lockedUntilMs={loginAttempts.lockedUntilMs}
+        failedCount={loginAttempts.failedCount}
+        maxFailedAttempts={securityPolicy.maxFailedAttempts}
+        onLogin={handleLogin}
+      />
+    );
+  }
+
   return (
     <div className="app-shell">
+      <AppBackdrop
+        logoSrc={settings.logoSrc || DEFAULT_LOGO_SRC}
+        styleMode={settings.backdropStyle}
+        intensity={settings.backdropIntensity}
+        variant="app"
+      />
+
       {/* FORMAL BMA AUTHORITY HEADER */}
       <header className="app-header no-print">
         <div className="app-header-inner">
@@ -1150,7 +1592,10 @@ export function App() {
             <button
               type="button"
               className="issuer-chip"
-              onClick={() => setActiveTab('settings')}
+              onClick={() => {
+                if (canAccessTab('settings')) setActiveTab('settings');
+                else notify('info', 'บัญชีนี้ไม่มีสิทธิ์แก้ไขข้อมูลผู้ออกบัตรกลาง');
+              }}
               title="คลิกเพื่อแก้ไขผู้ออกบัตรและลายเซ็นกลาง"
             >
               <span>ผู้ออกบัตร:</span>
@@ -1160,6 +1605,7 @@ export function App() {
             <button
               type="button"
               className="btn btn-header-ghost btn-hide-label-xs"
+              disabled={!can('createEditCards')}
               onClick={() => {
                 setDraft(buildBlankCardWithDefaults());
                 setActiveTab('studio');
@@ -1173,7 +1619,7 @@ export function App() {
             <button
               type="button"
               className="btn btn-header-gold btn-hide-label-xs"
-              disabled={selectedCards.length === 0}
+              disabled={!can('printAndExport') || selectedCards.length === 0}
               onClick={() => triggerPrintCards(selectedCards)}
             >
               <Printer size={15} />
@@ -1183,6 +1629,42 @@ export function App() {
                 <span className="badge-count">{selectedCards.length}</span>
               )}
             </button>
+
+            <div className="header-user-controls">
+              <button
+                type="button"
+                className="header-user-chip"
+                onClick={() => {
+                  if (canAccessTab('settings')) setActiveTab('settings');
+                  else notify('info', `กำลังใช้งานบัญชี ${currentUser.username} (${ROLE_PRESET_META[currentUser.rolePreset].shortLabel})`);
+                }}
+                title={`บัญชี: ${currentUser.username} (${ROLE_PRESET_META[currentUser.rolePreset].label})`}
+              >
+                <User size={13} />
+                <span className="header-user-name">{currentUser.username}</span>
+                <span className="header-user-role">
+                  {ROLE_PRESET_META[currentUser.rolePreset].shortLabel}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-header-ghost header-icon-btn"
+                onClick={() => handleLockScreen('manual')}
+                title="ล็อกหน้าจอชั่วคราว"
+                aria-label="ล็อกหน้าจอ"
+              >
+                <Lock size={14} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-header-ghost header-icon-btn"
+                onClick={handleLogout}
+                title="ออกจากระบบ"
+                aria-label="ออกจากระบบ"
+              >
+                <LogOut size={14} />
+              </button>
+            </div>
           </div>
         </div>
       </header>
@@ -1190,22 +1672,29 @@ export function App() {
       {/* MOBILE SEQUENCED WORKFLOW BAR (< 1024px) */}
       <div className="mobile-nav-shell no-print">
         <div className="mobile-step-strip" role="navigation" aria-label="ลำดับเมนูหลัก">
-          {WORKSPACE_STEPS.map((step) => (
-            <button
-              key={step.id}
-              type="button"
-              className={`mobile-step-btn ${activeTab === step.id ? 'active' : ''}`}
-              onClick={() => {
-                setActiveTab(step.id);
-                setMobileDrawerOpen(false);
-              }}
-            >
-              <span className="mobile-step-num">{step.num}</span>
-              <span>{step.shortTitle}</span>
-              <span className={`mobile-step-cat ${step.category}`}>{step.categoryLabel}</span>
-              {step.id === 'registry' && <span>({cards.length})</span>}
-            </button>
-          ))}
+          {WORKSPACE_STEPS.map((step) => {
+            const allowed = canAccessTab(step.id);
+            return (
+              <button
+                key={step.id}
+                type="button"
+                className={`mobile-step-btn ${activeTab === step.id ? 'active' : ''} ${!allowed ? 'is-locked' : ''}`}
+                onClick={() => {
+                  if (!allowed) {
+                    notify('warning', `บัญชี "${currentUser.username}" ไม่มีสิทธิ์เข้าใช้งานเมนู "${step.shortTitle}"`);
+                    return;
+                  }
+                  setActiveTab(step.id);
+                  setMobileDrawerOpen(false);
+                }}
+              >
+                <span className="mobile-step-num">{allowed ? step.num : <Lock size={10} />}</span>
+                <span>{step.shortTitle}</span>
+                <span className={`mobile-step-cat ${step.category}`}>{step.categoryLabel}</span>
+                {step.id === 'registry' && <span>({cards.length})</span>}
+              </button>
+            );
+          })}
         </div>
         <button
           type="button"
@@ -1295,8 +1784,10 @@ export function App() {
 
                 <nav className="sidebar-steps" aria-label={meta.title}>
                   {catSteps.map((step) => {
-                    const pillValue =
-                      step.id === 'registry'
+                    const allowed = canAccessTab(step.id);
+                    const pillValue = !allowed
+                      ? 'จำกัดสิทธิ์'
+                      : step.id === 'registry'
                         ? cards.length
                         : step.id === 'studio' && draftVault.length > 0
                           ? `${draftVault.length} ร่าง`
@@ -1308,13 +1799,17 @@ export function App() {
                       <button
                         key={step.id}
                         type="button"
-                        className={`sidebar-step-btn ${activeTab === step.id ? 'active' : ''}`}
+                        className={`sidebar-step-btn ${activeTab === step.id ? 'active' : ''} ${!allowed ? 'is-locked' : ''}`}
                         onClick={() => {
+                          if (!allowed) {
+                            notify('warning', `บัญชี "${currentUser.username}" ไม่มีสิทธิ์เข้าใช้งานเมนู "${step.title}"`);
+                            return;
+                          }
                           setActiveTab(step.id);
                           setMobileDrawerOpen(false);
                         }}
                       >
-                        <span className="sidebar-step-num">{step.num}</span>
+                        <span className="sidebar-step-num">{allowed ? step.num : <Lock size={12} />}</span>
                         <div className="sidebar-step-text">
                           <span
                             className="sidebar-step-title"
@@ -1336,6 +1831,7 @@ export function App() {
                     <button
                       type="button"
                       className="sidebar-tool-btn accent"
+                      disabled={!can('createEditCards')}
                       onClick={() => {
                         setDraft(buildBlankCardWithDefaults());
                         setActiveTab('studio');
@@ -1348,6 +1844,7 @@ export function App() {
                     <button
                       type="button"
                       className="sidebar-tool-btn"
+                      disabled={!can('createEditCards')}
                       onClick={() => {
                         handleSaveToDraftVault();
                         setMobileDrawerOpen(false);
@@ -1359,7 +1856,7 @@ export function App() {
                     <button
                       type="button"
                       className="sidebar-tool-btn full-span warn"
-                      disabled={selectedCards.length === 0}
+                      disabled={!can('printAndExport') || selectedCards.length === 0}
                       onClick={() => {
                         triggerPrintCards(selectedCards);
                         setMobileDrawerOpen(false);
@@ -1376,6 +1873,7 @@ export function App() {
                     <button
                       type="button"
                       className="sidebar-tool-btn warn"
+                      disabled={!can('createEditCards') && !can('designTemplates')}
                       onClick={() => {
                         handleAutoFixDraftAndTemplate();
                         setMobileDrawerOpen(false);
@@ -1388,6 +1886,7 @@ export function App() {
                     <button
                       type="button"
                       className={`sidebar-tool-btn ${hasUnsavedDesignChanges ? 'warn' : 'accent'}`}
+                      disabled={!can('designTemplates') && !can('manageIssuerSettings')}
                       onClick={() => {
                         handleSaveAllDesign();
                         setMobileDrawerOpen(false);
@@ -1405,6 +1904,7 @@ export function App() {
                     <button
                       type="button"
                       className="sidebar-tool-btn info"
+                      disabled={!can('createEditCards')}
                       onClick={() => {
                         quickPhotoInputRef.current?.click();
                         setMobileDrawerOpen(false);
@@ -1417,6 +1917,7 @@ export function App() {
                     <button
                       type="button"
                       className="sidebar-tool-btn info"
+                      disabled={!can('manageIssuerSettings')}
                       onClick={() => {
                         quickLogoInputRef.current?.click();
                         setMobileDrawerOpen(false);
@@ -1429,6 +1930,7 @@ export function App() {
                     <button
                       type="button"
                       className="sidebar-tool-btn"
+                      disabled={!can('backupRestore')}
                       onClick={() => {
                         systemImportInputRef.current?.click();
                         setMobileDrawerOpen(false);
@@ -1440,6 +1942,7 @@ export function App() {
                     <button
                       type="button"
                       className="sidebar-tool-btn"
+                      disabled={!can('backupRestore')}
                       onClick={() => {
                         handleExportFullSystem();
                         setMobileDrawerOpen(false);
@@ -1490,9 +1993,10 @@ export function App() {
           <button
             type="button"
             className="btn btn-soft btn-sm"
+            disabled={!canAccessTab('settings')}
             onClick={() => setActiveTab('settings')}
           >
-            <PenTool size={12} /> ตั้งค่าผู้ออกบัตร
+            <PenTool size={12} /> ตั้งค่า & สิทธิ์
           </button>
         </div>
 
@@ -1578,6 +2082,7 @@ export function App() {
             allCards={cards}
             selectedIds={validSelectedIds}
             settings={settings}
+            permissions={permissions}
             isEditingExisting={isEditingExisting}
             draftVault={draftVault}
             rememberedDefaults={rememberedDefaults}
@@ -1611,48 +2116,62 @@ export function App() {
           />
         )}
 
-        {activeTab === 'designer' && (
-          <CardDesignerWorkspace
-            previewCard={draft}
-            allCards={cards}
-            settings={settings}
-            savedProfiles={savedProfiles}
-            activeProfileId={activeProfileId}
-            hasUnsavedDesignChanges={hasUnsavedDesignChanges}
-            lastDesignSavedAt={lastDesignSavedAt}
-            canUndoDesign={designHistory.length > 0}
-            onSelectPreviewCard={(card) => setDraft({ ...card })}
-            onUpdateTemplate={(nextTpl) =>
-              updateSettingsWithHistory((prev) => ({
-                ...prev,
-                issuingOffice: nextTpl.frontSubDepartment || prev.issuingOffice,
-                template: nextTpl,
-              }))
-            }
-            onApplyPreset={handleApplyPreset}
-            onSaveProfile={handleSaveTemplateProfile}
-            onUpdateProfile={handleUpdateTemplateProfile}
-            onDuplicateProfile={handleDuplicateTemplateProfile}
-            onLoadProfile={handleLoadTemplateProfile}
-            onDeleteProfile={handleDeleteTemplateProfile}
-            onSaveAllDesign={handleSaveAllDesign}
-            onUndoDesign={handleUndoDesign}
-            onExportDesignProfile={handleExportDesignProfile}
-            onImportDesignProfile={(file) => void handleImportDesignProfile(file)}
-            onAutoFixTemplate={handleAutoFixTemplateOnly}
-            onResetTemplate={() => {
-              updateSettingsWithHistory((prev) => ({
-                ...prev,
-                template: DEFAULT_TEMPLATE_CONFIG,
-              }));
-              notify('info', 'คืนค่าข้อความและรูปแบบมาตรฐาน กทม. เรียบร้อยแล้ว');
-            }}
-            onPrintSingleCard={(card) => triggerPrintCards([card])}
-            onDownloadCardPairPng={(card) => void handleDownloadCardPng(card)}
-            onDownloadSingleSidePng={(card, side) => void handleDownloadCardSidePng(card, side)}
-            onPrintCertificate={(card) => handlePrintCertificate([card])}
-          />
-        )}
+        {activeTab === 'designer' &&
+          (can('designTemplates') ? (
+            <CardDesignerWorkspace
+              previewCard={draft}
+              allCards={cards}
+              settings={settings}
+              savedProfiles={savedProfiles}
+              activeProfileId={activeProfileId}
+              hasUnsavedDesignChanges={hasUnsavedDesignChanges}
+              lastDesignSavedAt={lastDesignSavedAt}
+              canUndoDesign={designHistory.length > 0}
+              onSelectPreviewCard={(card) => setDraft({ ...card })}
+              onUpdateTemplate={(nextTpl) =>
+                updateSettingsWithHistory((prev) => ({
+                  ...prev,
+                  issuingOffice: nextTpl.frontSubDepartment || prev.issuingOffice,
+                  template: nextTpl,
+                }))
+              }
+              onApplyPreset={handleApplyPreset}
+              onSaveProfile={handleSaveTemplateProfile}
+              onUpdateProfile={handleUpdateTemplateProfile}
+              onDuplicateProfile={handleDuplicateTemplateProfile}
+              onLoadProfile={handleLoadTemplateProfile}
+              onDeleteProfile={handleDeleteTemplateProfile}
+              onSaveAllDesign={handleSaveAllDesign}
+              onUndoDesign={handleUndoDesign}
+              onExportDesignProfile={handleExportDesignProfile}
+              onImportDesignProfile={(file) => void handleImportDesignProfile(file)}
+              onAutoFixTemplate={handleAutoFixTemplateOnly}
+              onResetTemplate={() => {
+                updateSettingsWithHistory((prev) => ({
+                  ...prev,
+                  template: DEFAULT_TEMPLATE_CONFIG,
+                }));
+                notify('info', 'คืนค่าข้อความและรูปแบบมาตรฐาน กทม. เรียบร้อยแล้ว');
+              }}
+              onPrintSingleCard={(card) => triggerPrintCards([card])}
+              onDownloadCardPairPng={(card) => void handleDownloadCardPng(card)}
+              onDownloadSingleSidePng={(card, side) => void handleDownloadCardSidePng(card, side)}
+              onPrintCertificate={(card) => handlePrintCertificate([card])}
+            />
+          ) : (
+            <section className="panel-card">
+              <div className="panel-body empty-state">
+                <Lock size={28} color="var(--status-warning-ink)" style={{ marginBottom: 8 }} />
+                <h2 style={{ margin: '0 0 6px', fontSize: 16 }}>จำกัดสิทธิ์เมนูออกแบบบัตรและเทมเพลต</h2>
+                <p style={{ margin: '0 0 14px', fontSize: 13, color: 'var(--ink-muted)' }}>
+                  บัญชี <strong>{currentUser.username}</strong> ยังไม่ได้รับสิทธิ์ "ออกแบบหน้า–หลัง & แม่แบบใบรับรอง"
+                </p>
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => setActiveTab('studio')}>
+                  กลับไปหน้าออกบัตร
+                </button>
+              </div>
+            </section>
+          ))}
 
         {activeTab === 'registry' && (
           <RegistryWorkspace
@@ -1661,12 +2180,17 @@ export function App() {
             selectedIds={validSelectedIds}
             printLayout={settings.calibration.printLayout}
             initialFilter={registryFilterHint}
+            permissions={permissions}
             onEditCard={(card) => {
               setDraft({ ...card });
               setActiveTab('studio');
               notify('info', `โหลดข้อมูลของ "${card.fullName}" เข้าสู่สตูดิโอแล้ว`);
             }}
             onDuplicateCard={(card) => {
+              if (!can('createEditCards')) {
+                notify('warning', 'บัญชีนี้ไม่มีสิทธิ์ทำสำเนาหรือเพิ่มรายการบัตร');
+                return;
+              }
               const copy: VolunteerCard = {
                 ...card,
                 id: crypto.randomUUID(),
@@ -1699,45 +2223,98 @@ export function App() {
           />
         )}
 
-        {activeTab === 'batch' && (
-          <BatchImportWorkspace
-            cards={cards}
-            settings={settings}
-            onCommitImport={(incoming) => {
-              const merged = mergeImportedCards(cards, incoming);
-              setCards(merged);
-              setSelectedIds(incoming.slice(0, 5).map((c) => c.id));
-              if (incoming[0]) setDraft(incoming[0]);
-              setActiveTab('registry');
-              notify('success', `นำเข้าข้อมูลสำเร็จ ${incoming.length} รายการ`);
-            }}
-            onBatchAttachPhotos={handleBatchAttachPhotos}
-            onAutoNumberAll={handleAutoNumberMissing}
-            onComputeMissingExpiry={handleComputeMissingExpiry}
-            onCheckDuplicates={handleCheckDuplicates}
-            onLoadDemo5={handleLoadDemo5}
-            onNotify={notify}
-          />
-        )}
+        {activeTab === 'batch' &&
+          (can('batchImport') ? (
+            <BatchImportWorkspace
+              cards={cards}
+              settings={settings}
+              onCommitImport={(incoming) => {
+                if (!can('batchImport')) return;
+                const merged = mergeImportedCards(cards, incoming);
+                setCards(merged);
+                setSelectedIds(incoming.slice(0, 5).map((c) => c.id));
+                if (incoming[0]) setDraft(incoming[0]);
+                if (currentUser) {
+                  recordAudit(currentUser.username, 'card_saved', `นำเข้าข้อมูลจำนวน ${incoming.length} รายการ`);
+                }
+                setActiveTab('registry');
+                notify('success', `นำเข้าข้อมูลสำเร็จ ${incoming.length} รายการ`);
+              }}
+              onBatchAttachPhotos={handleBatchAttachPhotos}
+              onAutoNumberAll={handleAutoNumberMissing}
+              onComputeMissingExpiry={handleComputeMissingExpiry}
+              onCheckDuplicates={handleCheckDuplicates}
+              onLoadDemo5={handleLoadDemo5}
+              onNotify={notify}
+            />
+          ) : (
+            <section className="panel-card">
+              <div className="panel-body empty-state">
+                <Lock size={28} color="var(--status-warning-ink)" style={{ marginBottom: 8 }} />
+                <h2 style={{ margin: '0 0 6px', fontSize: 16 }}>จำกัดสิทธิ์เมนูนำเข้า Excel & รูปชุดใหญ่</h2>
+                <p style={{ margin: '0 0 14px', fontSize: 13, color: 'var(--ink-muted)' }}>
+                  บัญชี <strong>{currentUser.username}</strong> ยังไม่ได้รับสิทธิ์ "นำเข้า Excel / LINE & รูปชุดใหญ่"
+                </p>
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => setActiveTab('studio')}>
+                  กลับไปหน้าออกบัตร
+                </button>
+              </div>
+            </section>
+          ))}
 
-        {activeTab === 'settings' && (
-          <SettingsWorkspace
-            settings={settings}
-            storageStats={storageStats}
-            savedProfilesCount={savedProfiles.length}
-            draftVaultCount={draftVault.length}
-            onUpdateSettings={(next) => updateSettingsWithHistory(() => next)}
-            onOpenIssuerSignature={() => setSignatureTarget('issuer')}
-            onManualBackup={() => {
-              exportBackupJson(cards);
-              notify('success', `ดาวน์โหลดไฟล์สำรองข้อมูล ${cards.length} รายการแล้ว`);
-            }}
-            onExportFullSystem={handleExportFullSystem}
-            onImportFullSystem={(file) => void handleImportFullSystem(file)}
-            onClearAllCards={handleClearAllCards}
-            onNotify={notify}
-          />
-        )}
+        {activeTab === 'settings' &&
+          (canAccessTab('settings') ? (
+            <SettingsWorkspace
+              settings={settings}
+              storageStats={storageStats}
+              savedProfilesCount={savedProfiles.length}
+              draftVaultCount={draftVault.length}
+              permissions={permissions}
+              currentUser={currentUser}
+              users={authUsers}
+              securityPolicy={securityPolicy}
+              auditLog={auditLog}
+              onUpdateUsers={(nextUsers, auditAction) => {
+                setAuthUsers(nextUsers);
+                saveAuthUsers(nextUsers);
+                if (auditAction && currentUser) {
+                  recordAudit(currentUser.username, auditAction.action, auditAction.detail);
+                }
+              }}
+              onUpdatePolicy={(nextPolicy) => {
+                setSecurityPolicy(nextPolicy);
+                saveSecurityPolicy(nextPolicy);
+              }}
+              onLockNow={() => handleLockScreen('manual')}
+              onUpdateSettings={(next) => updateSettingsWithHistory(() => next)}
+              onOpenIssuerSignature={() => setSignatureTarget('issuer')}
+              onManualBackup={() => {
+                if (!can('backupRestore')) {
+                  notify('warning', 'บัญชีนี้ไม่มีสิทธิ์ส่งออกไฟล์สำรองข้อมูล');
+                  return;
+                }
+                exportBackupJson(cards);
+                notify('success', `ดาวน์โหลดไฟล์สำรองข้อมูล ${cards.length} รายการแล้ว`);
+              }}
+              onExportFullSystem={handleExportFullSystem}
+              onImportFullSystem={(file) => void handleImportFullSystem(file)}
+              onClearAllCards={handleClearAllCards}
+              onNotify={notify}
+            />
+          ) : (
+            <section className="panel-card">
+              <div className="panel-body empty-state">
+                <Lock size={28} color="var(--status-warning-ink)" style={{ marginBottom: 8 }} />
+                <h2 style={{ margin: '0 0 6px', fontSize: 16 }}>จำกัดสิทธิ์เมนูตั้งค่าระบบและผู้ใช้</h2>
+                <p style={{ margin: '0 0 14px', fontSize: 13, color: 'var(--ink-muted)' }}>
+                  บัญชี <strong>{currentUser.username}</strong> ไม่ได้รับสิทธิ์เข้าถึงเมนูตั้งค่า
+                </p>
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => setActiveTab('studio')}>
+                  กลับไปหน้าออกบัตร
+                </button>
+              </div>
+            </section>
+          ))}
         </main>
       </div>
 
