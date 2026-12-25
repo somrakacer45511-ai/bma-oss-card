@@ -7,7 +7,7 @@ import type {
 } from '../types/card';
 import { addYearsMinusOneDay, getTodayIso } from '../utils/thaiFormat';
 
-export const DEFAULT_LOGO_SRC = '/LOGO.png';
+export const DEFAULT_LOGO_SRC = `${import.meta.env.BASE_URL}LOGO.png`;
 export const DEFAULT_POSITION = 'อาสาสมัครสาธารณสุข (อสส.)';
 export const DEFAULT_ISSUING_OFFICE = 'สำนักอนามัย กรุงเทพมหานคร';
 export const DEFAULT_ISSUER_POSITION = 'ผู้อำนวยการสำนักงานสัตวแพทย์สาธารณสุข';

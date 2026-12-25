@@ -155,6 +155,7 @@ export function loadSettings(): AppSettings {
       return {
         ...DEFAULT_SETTINGS,
         ...parsed,
+        logoSrc: !parsed.logoSrc || parsed.logoSrc === '/LOGO.png' ? DEFAULT_LOGO_SRC : parsed.logoSrc,
         issuingOffice: syncedOffice,
         calibration: {
           ...DEFAULT_SETTINGS.calibration,
@@ -212,6 +213,10 @@ export function loadSavedTemplateProfiles(): SavedTemplateProfile[] {
         designBundle: item.designBundle
           ? {
               ...item.designBundle,
+              logoSrc:
+                !item.designBundle.logoSrc || item.designBundle.logoSrc === '/LOGO.png'
+                  ? DEFAULT_LOGO_SRC
+                  : item.designBundle.logoSrc,
               calibration: {
                 ...DEFAULT_SETTINGS.calibration,
                 ...(item.designBundle.calibration || {}),

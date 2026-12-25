@@ -943,16 +943,20 @@ export function printCertificatesWindow(
   const frameStyle = tpl.certFrameStyle || 'kanok-ornate';
   const frameColor = CERT_FRAME_COLORS[tpl.certFrameColor || 'gold'] || CERT_FRAME_COLORS.gold;
   const cfs = tpl.certFontScale ?? 1;
-  const origin = window.location.origin;
-  const fontUrl = new URL('/fonts/THSarabunIT9.ttf', origin).href;
-  const sarabun400ThUrl = new URL('/fonts/sarabun-thai-400-normal.woff2', origin).href;
-  const sarabun700ThUrl = new URL('/fonts/sarabun-thai-700-normal.woff2', origin).href;
+  const baseUri = document.baseURI || window.location.href;
+  const assetPrefix = import.meta.env.BASE_URL || './';
+  const fontUrl = new URL(`${assetPrefix}fonts/THSarabunIT9.ttf`, baseUri).href;
+  const sarabun400ThUrl = new URL(`${assetPrefix}fonts/sarabun-thai-400-normal.woff2`, baseUri).href;
+  const sarabun700ThUrl = new URL(`${assetPrefix}fonts/sarabun-thai-700-normal.woff2`, baseUri).href;
   const certFontStack =
     tpl.cardFont === 'Sarabun'
       ? "'Sarabun', 'IBM Plex Sans Thai', sans-serif"
       : "'THSarabunIT9', 'Sarabun', sans-serif";
-  const logoSrc = settings.logoSrc || DEFAULT_LOGO_SRC;
-  const logoUrl = logoSrc.startsWith('/') ? new URL(logoSrc, origin).href : logoSrc;
+  const rawLogoSrc = settings.logoSrc || DEFAULT_LOGO_SRC;
+  const normalizedLogoSrc = rawLogoSrc === '/LOGO.png' ? DEFAULT_LOGO_SRC : rawLogoSrc;
+  const logoUrl = normalizedLogoSrc.startsWith('data:')
+    ? normalizedLogoSrc
+    : new URL(normalizedLogoSrc, baseUri).href;
   const cornerSvg = getCertCornerSvgMarkup(frameStyle, frameColor.primary);
   const dividerSvg = getCertDividerSvgMarkup(frameStyle, frameColor.primary);
   const sideSwirlSvg = getCertSideSwirlSvgMarkup(frameColor.primary);
