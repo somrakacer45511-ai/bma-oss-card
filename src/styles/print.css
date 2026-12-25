@@ -398,7 +398,7 @@
 }
 
 .official-card-issuer-block.has-qr {
-  padding-right: 12.2mm;
+  padding-right: 13mm;
 }
 
 .official-card-issuer-sig-wrap {
@@ -415,8 +415,12 @@
 
 .official-card-issuer-sig-wrap img {
   max-height: calc(6.2mm * var(--card-issuer-sig-scale, 1));
-  max-width: 30mm;
+  max-width: 28mm;
   object-fit: contain;
+}
+
+.official-card-issuer-block.has-qr .official-card-issuer-sig-wrap img {
+  max-width: 23mm;
 }
 
 .official-card-issuer-name {
@@ -445,15 +449,22 @@
   line-height: 1.26;
 }
 
-.official-card-qr-box {
+.official-card-qr-wrap {
   position: absolute;
   right: 0;
-  bottom: 0.5mm;
-  width: 10.4mm;
-  height: 10.4mm;
-  padding: 0.5mm;
+  bottom: 0.2mm;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35mm;
+}
+
+.official-card-qr-box {
+  width: 9.8mm;
+  height: 9.8mm;
+  padding: 0.45mm;
   background: #ffffff;
-  border: 0.45pt solid #cbd5e1;
+  border: 0.45pt solid #94a3b8;
   border-radius: 0.9mm;
   display: flex;
   align-items: center;
@@ -464,6 +475,15 @@
   width: 100%;
   height: 100%;
   display: block;
+}
+
+.official-card-qr-caption {
+  font-size: 7.4px;
+  font-weight: 700;
+  line-height: 1;
+  color: #1e293b;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
 }
 
 .official-card-footnote {

@@ -676,20 +676,21 @@ function drawBackCardOnCanvas(
   }
 
   // Issuer block (cleanly shifted left & scaled when QR is present)
-  const qrReserve = tpl.showQrCode ? 142 : 0;
+  const qrSize = 126;
+  const qrReserve = tpl.showQrCode ? qrSize + 24 : 0;
   const issuerCenter = rx + (rw - qrReserve) / 2;
   const issuerMaxW = rw - qrReserve - 8;
   const sigScale = tpl.issuerSigScale ?? 1;
 
   if (issuerSigImg) {
-    const r = Math.min(260 / issuerSigImg.width, (74 * sigScale) / issuerSigImg.height);
+    const r = Math.min((tpl.showQrCode ? 215 : 260) / issuerSigImg.width, (74 * sigScale) / issuerSigImg.height);
     const iw = issuerSigImg.width * r;
     const ih = issuerSigImg.height * r;
     ctx.drawImage(issuerSigImg, issuerCenter - iw / 2, by + 448 - ih, iw, ih);
   }
 
   ctx.textAlign = 'center';
-  const nameLineHalfW = tpl.showQrCode ? 105 : 125;
+  const nameLineHalfW = tpl.showQrCode ? 102 : 125;
   if (resolved.issuerName) {
     const issuerNameParen = `(${resolved.issuerName})`;
     fitText(ctx, issuerNameParen, 400, Math.round(28 * fs), issuerMaxW, 18, f);
@@ -718,22 +719,22 @@ function drawBackCardOnCanvas(
   setFont(ctx, 400, Math.round(27 * fs), f);
   ctx.fillText(tpl.backIssuerRoleLabel, issuerCenter, by + 558);
 
-  // Scannable QR Verification Code safely above footnote (by + 622)
+  // Scannable QR Verification Code cleanly at bottom-right above card number & footnote
   if (tpl.showQrCode) {
     const qrPayload = buildCardVerificationQrText(resolved, tpl.qrContentMode || 'official');
     const qr = QRCode.create(qrPayload, { errorCorrectionLevel: 'M' });
-    const qrSize = 114;
-    const qx = bx + cardW - 36 - qrSize;
-    const qy = by + cardH - 54 - qrSize;
+    const drawQrSize = 114;
+    const qx = bx + cardW - 40 - drawQrSize;
+    const qy = by + cardH - 80 - drawQrSize;
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(qx, qy, qrSize, qrSize);
-    ctx.strokeStyle = '#cbd5e1';
+    ctx.fillRect(qx, qy, drawQrSize, drawQrSize);
+    ctx.strokeStyle = '#94a3b8';
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(qx, qy, qrSize, qrSize);
+    ctx.strokeRect(qx, qy, drawQrSize, drawQrSize);
 
     const modCount = qr.modules.size;
     const padPx = 8;
-    const cell = (qrSize - padPx * 2) / modCount;
+    const cell = (drawQrSize - padPx * 2) / modCount;
     ctx.fillStyle = '#000000';
     for (let r = 0; r < modCount; r += 1) {
       for (let c = 0; c < modCount; c += 1) {
@@ -746,6 +747,15 @@ function drawBackCardOnCanvas(
           );
         }
       }
+    }
+
+    if (resolved.cardNumber) {
+      const cap = formatCardNumberDisplay(resolved.cardNumber, tpl.numeralStyle);
+      ctx.fillStyle = '#1e293b';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      fitText(ctx, cap, 700, 19, drawQrSize + 18, 12, f);
+      ctx.fillText(cap, qx + drawQrSize / 2, qy + drawQrSize + 5);
     }
   }
 

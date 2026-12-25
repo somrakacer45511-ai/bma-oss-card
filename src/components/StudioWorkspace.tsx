@@ -258,9 +258,12 @@ export function StudioWorkspace({
       <section className="panel-card" aria-label="แบบฟอร์มข้อมูลบัตร อสส.">
         <div className="panel-header">
           <div>
-            <h2 className="panel-title">
-              {isEditingExisting ? 'แก้ไขข้อมูลบัตร อสส.' : 'บันทึกข้อมูลบัตร อสส. ใหม่'}
-            </h2>
+            <div className="panel-title-row">
+              <h2 className="panel-title">
+                {isEditingExisting ? 'แก้ไขข้อมูลบัตร อสส.' : 'บันทึกข้อมูลบัตร อสส. ใหม่'}
+              </h2>
+              <span className="cat-badge work">หมวดทำงาน</span>
+            </div>
             <p className="panel-subtitle">
               จัดกลุ่มขั้นตอนกรอกข้อมูล พร้อมบันทึกข้อมูลร่างอัตโนมัติในเครื่อง
             </p>
@@ -505,7 +508,7 @@ export function StudioWorkspace({
           {/* Live Text & Thai Spelling Guard */}
           <div className={`audit-guard-card ${auditClass}`} aria-label="ระบบตรวจสอบข้อความและตัวสะกด">
             <div className="audit-guard-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 <SearchCheck
                   size={15}
                   color={
@@ -521,6 +524,7 @@ export function StudioWorkspace({
                     ? 'ตรวจอักขระและตัวสะกดหน้า-หลังบัตรครบถ้วน (0 จุดผิด)'
                     : `พบข้อมูล/ตัวสะกดควรตรวจสอบ ${auditIssues.length} จุด`}
                 </span>
+                <span className="cat-badge edit">หมวดแก้ไข</span>
               </div>
 
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -583,7 +587,12 @@ export function StudioWorkspace({
               )}
             </div>
             <div className="photo-upload-controls">
-              <div className="field-label">รูปถ่ายผู้ถือบัตร (สัดส่วน 24 × 29 มม.)</div>
+              <div className="panel-title-row" style={{ gap: 6 }}>
+                <div className="field-label" style={{ margin: 0 }}>
+                  รูปถ่ายผู้ถือบัตร (สัดส่วน 24 × 29 มม.)
+                </div>
+                <span className="cat-badge upload">หมวดอัปโหลด</span>
+              </div>
               <input
                 ref={photoInputRef}
                 type="file"
@@ -1106,13 +1115,16 @@ export function StudioWorkspace({
       <section className="panel-card preview-panel" aria-label="ตัวอย่างเอกสารแบบเรียลไทม์">
         <div className="panel-header">
           <div>
-            <h2 className="panel-title">
-              {previewMode === 'card'
-                ? 'ตัวอย่างบัตรประจำตัว (8.5 × 5.5 ซม.)'
-                : previewMode === 'certificate'
-                  ? 'ตัวอย่างใบรับรองการฝึกอบรม (A4 แนวนอน)'
-                  : `ผังพิมพ์ A4 ${isDuplex ? 'สองหน้าแยกแผ่น (10 ใบ/หน้า)' : 'หน้า-หลังคู่กัน (5 คน/หน้า)'}`}
-            </h2>
+            <div className="panel-title-row">
+              <h2 className="panel-title">
+                {previewMode === 'card'
+                  ? 'ตัวอย่างบัตรประจำตัว (8.5 × 5.5 ซม.)'
+                  : previewMode === 'certificate'
+                    ? 'ตัวอย่างใบรับรองการฝึกอบรม (A4 แนวนอน)'
+                    : `ผังพิมพ์ A4 ${isDuplex ? 'สองหน้าแยกแผ่น (10 ใบ/หน้า)' : 'หน้า-หลังคู่กัน (5 คน/หน้า)'}`}
+              </h2>
+              <span className="cat-badge work">ตัวอย่างงานจริง</span>
+            </div>
             <p className="panel-subtitle">
               {draft.fullName
                 ? `กำลังแสดง: ${draft.fullName}${draft.cardNumber ? ` · เลขที่ ${draft.cardNumber}` : ''}`
@@ -1195,9 +1207,9 @@ export function StudioWorkspace({
                 type="button"
                 className={`btn btn-sm ${tpl.showQrCode ? 'btn-primary' : 'btn-secondary'}`}
                 onClick={() => onPatchTemplate('showQrCode', !tpl.showQrCode)}
-                title="เปิด/ปิด QR Code ตรวจสอบบัตร"
+                title="เปิด/ปิด QR Code ด้านหลังบัตร มุมขวาล่าง เหนือเลขที่บัตร"
               >
-                <QrCode size={13} /> QR
+                <QrCode size={13} /> QR หลังบัตร
               </button>
               <button
                 type="button"

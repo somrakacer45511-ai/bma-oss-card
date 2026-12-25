@@ -407,10 +407,17 @@ export function OfficialCardBack({ card, settings, cutGuide }: CardProps) {
           </div>
 
           {tpl.showQrCode && (
-            <div className="official-card-qr-box">
-              <CardQrSvg
-                payload={buildCardVerificationQrText(resolved, tpl.qrContentMode || 'official')}
-              />
+            <div className="official-card-qr-wrap">
+              <div className="official-card-qr-box">
+                <CardQrSvg
+                  payload={buildCardVerificationQrText(resolved, tpl.qrContentMode || 'official')}
+                />
+              </div>
+              {resolved.cardNumber && (
+                <div className="official-card-qr-caption">
+                  {formatCardNumberDisplay(resolved.cardNumber, tpl.numeralStyle)}
+                </div>
+              )}
             </div>
           )}
         </div>

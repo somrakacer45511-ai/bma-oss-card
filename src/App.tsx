@@ -9,14 +9,17 @@ import {
   Download,
   FileSpreadsheet,
   IdCard,
+  ImagePlus,
   Palette,
   PenTool,
   Plus,
   Printer,
   Save,
   Settings,
+  ShieldCheck,
   SlidersHorizontal,
   Upload,
+  Wand2,
   XCircle,
 } from 'lucide-react';
 import QRCode from 'qrcode';
@@ -142,9 +145,13 @@ function QrPreviewLarge({ payload }: { payload: string }) {
   );
 }
 
+type ToolCategory = 'work' | 'edit' | 'upload';
+
 interface SidebarStepMeta {
   id: WorkspaceTab;
   num: string;
+  category: ToolCategory;
+  categoryLabel: string;
   title: string;
   shortTitle: string;
   subtitle: string;
@@ -154,37 +161,47 @@ const WORKSPACE_STEPS: SidebarStepMeta[] = [
   {
     id: 'studio',
     num: '01',
+    category: 'work',
+    categoryLabel: 'ทำงาน',
     title: 'ออกบัตร & กรอกข้อมูล',
     shortTitle: 'ออกบัตร',
-    subtitle: 'บันทึกข้อมูล ดูตัวอย่างสด เก็บร่าง',
+    subtitle: 'บันทึกข้อมูล ดูตัวอย่าง เก็บร่าง',
   },
   {
     id: 'designer',
     num: '02',
-    title: 'ออกแบบหน้า–หลังบัตร',
+    category: 'edit',
+    categoryLabel: 'แก้ไข',
+    title: 'ออกแบบหน้า–หลัง & เทมเพลต',
     shortTitle: 'ออกแบบ',
-    subtitle: 'ปรับข้อความ ลายไทย บันทึกทั้งชุด',
+    subtitle: 'เลือกแบบเรียบง่าย ลายไทย บันทึกทั้งชุด',
   },
   {
     id: 'registry',
     num: '03',
-    title: 'ทะเบียนบัตร & สั่งพิมพ์',
-    shortTitle: 'ทะเบียนบัตร',
-    subtitle: 'ค้นหา คัดกรอง จัดชุดพิมพ์ A4',
+    category: 'work',
+    categoryLabel: 'ทำงาน',
+    title: 'ทะเบียนบัตร & สั่งพิมพ์ A4',
+    shortTitle: 'ทะเบียนพิมพ์',
+    subtitle: 'ค้นหา เลือกชุดพิมพ์ โหลด PNG',
   },
   {
     id: 'batch',
     num: '04',
-    title: 'นำเข้าข้อมูล & รูปชุดใหญ่',
-    shortTitle: 'นำเข้าชุด',
-    subtitle: 'Excel / CSV / วางข้อความ / รูปหมู่',
+    category: 'upload',
+    categoryLabel: 'อัปโหลด',
+    title: 'นำเข้า Excel & รูปชุดใหญ่',
+    shortTitle: 'นำเข้า/รูป',
+    subtitle: 'Excel / LINE / จับคู่รูปหลายคน',
   },
   {
     id: 'settings',
     num: '05',
-    title: 'ตั้งค่าหน่วยงาน & สำรอง',
+    category: 'edit',
+    categoryLabel: 'แก้ไข',
+    title: 'ตั้งค่าหน่วยงาน & ระยะพิมพ์',
     shortTitle: 'ตั้งค่า',
-    subtitle: 'ตรา กทม. ผู้ออกบัตร ระยะพิมพ์ JSON',
+    subtitle: 'ผู้ออกบัตร ลายเซ็น ระยะ X/Y',
   },
 ];
 
@@ -203,6 +220,8 @@ export function App() {
   const [lastDesignSavedAt, setLastDesignSavedAt] = useState<string | null>(null);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const systemImportInputRef = useRef<HTMLInputElement | null>(null);
+  const quickPhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const quickLogoInputRef = useRef<HTMLInputElement | null>(null);
   const lastHistoryPushTimeRef = useRef<number>(0);
 
   const [cards, setCards] = useState<VolunteerCard[]>([]);
@@ -1062,6 +1081,39 @@ export function App() {
     }
   }
 
+  function handleQuickPhotoSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.currentTarget.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setActiveTab('studio');
+        setCropRawImage(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function handleQuickLogoSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.currentTarget.value = '';
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      notify('error', 'ขนาดไฟล์โลโก้ต้องไม่เกิน 2 MB');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        const nextSrc = reader.result;
+        updateSettingsWithHistory((prev) => ({ ...prev, logoSrc: nextSrc }), true);
+        notify('success', 'อัปโหลดและเปลี่ยนตราประจำหน่วยงานบนบัตรและใบรับรองแล้ว');
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
   const effectivePrintCards = printQueue ?? selectedCards;
 
   return (
@@ -1150,6 +1202,7 @@ export function App() {
             >
               <span className="mobile-step-num">{step.num}</span>
               <span>{step.shortTitle}</span>
+              <span className={`mobile-step-cat ${step.category}`}>{step.categoryLabel}</span>
               {step.id === 'registry' && <span>({cards.length})</span>}
             </button>
           ))}
@@ -1161,13 +1214,13 @@ export function App() {
           aria-expanded={mobileDrawerOpen}
         >
           <span>
-            เครื่องมือด่วน คลังร่าง ({draftVault.length}) & สำรองข้อมูล
+            แยก 3 หมวดเครื่องมือ: ทำงาน · แก้ไข · อัปโหลด ({draftVault.length} ร่าง)
           </span>
           {mobileDrawerOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
         </button>
       </div>
 
-      {/* HIDDEN FULL SYSTEM RESTORE INPUT */}
+      {/* HIDDEN QUICK UPLOAD & SYSTEM RESTORE INPUTS */}
       <input
         ref={systemImportInputRef}
         type="file"
@@ -1179,141 +1232,239 @@ export function App() {
           e.target.value = '';
         }}
       />
+      <input
+        ref={quickPhotoInputRef}
+        type="file"
+        accept="image/*"
+        style={{ display: 'none' }}
+        onChange={handleQuickPhotoSelect}
+      />
+      <input
+        ref={quickLogoInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/svg+xml"
+        style={{ display: 'none' }}
+        onChange={handleQuickLogoSelect}
+      />
 
-      {/* LEFT SIDEBAR + WORKSPACE MAIN SHELL */}
+      {/* LEFT SIDEBAR (3 BEGINNER CATEGORIES) + WORKSPACE MAIN SHELL */}
       <div className="app-layout no-print">
         <aside
           className={`app-sidebar ${mobileDrawerOpen ? 'mobile-open' : ''}`}
-          aria-label="แถบเมนูด้านซ้ายและเครื่องมือด่วน"
+          aria-label="แถบเมนูด้านซ้ายแยกหมวดทำงาน แก้ไข และอัปโหลด"
         >
-          {/* 1. Sequenced Workflow Steps 01 → 05 */}
-          <div className="sidebar-card">
-            <div className="sidebar-section-title">
-              <span>ลำดับขั้นตอนการทำงาน</span>
-              <span>01 → 05</span>
-            </div>
-            <nav className="sidebar-steps" aria-label="เมนูหลักเรียงตามลำดับ">
-              {WORKSPACE_STEPS.map((step) => {
-                const iconMap: Record<WorkspaceTab, React.ReactNode> = {
-                  studio: <IdCard size={13} />,
-                  designer: <Palette size={13} />,
-                  registry: <ClipboardList size={13} />,
-                  batch: <FileSpreadsheet size={13} />,
-                  settings: <Settings size={13} />,
-                };
-                const pillValue =
-                  step.id === 'registry'
-                    ? cards.length
-                    : step.id === 'studio' && draftVault.length > 0
-                      ? `${draftVault.length} ร่าง`
-                      : step.id === 'designer' && hasUnsavedDesignChanges
-                        ? 'แก้ไข'
-                        : null;
+          {(['work', 'edit', 'upload'] as ToolCategory[]).map((catKey) => {
+            const meta =
+              catKey === 'work'
+                ? {
+                    title: '1. หมวดทำงาน (ออกบัตร & พิมพ์)',
+                    badge: 'ทำงาน',
+                    sub: 'กรอกข้อมูล ดูตัวอย่าง เลือกรายการ และสั่งพิมพ์ A4',
+                    cardClass: 'cat-work',
+                  }
+                : catKey === 'edit'
+                  ? {
+                      title: '2. หมวดแก้ไข & ปรับแต่ง',
+                      badge: 'แก้ไข',
+                      sub: 'แต่งหน้า–หลังบัตร เปลี่ยนเทมเพลต แก้คำสะกด ตั้งค่าระบบ',
+                      cardClass: 'cat-edit',
+                    }
+                  : {
+                      title: '3. หมวดอัปโหลด & สำรองไฟล์',
+                      badge: 'อัปโหลด',
+                      sub: 'อัปโหลดรูปผู้ถือบัตร ตราหน่วยงาน Excel และไฟล์ .json',
+                      cardClass: 'cat-upload',
+                    };
 
-                return (
-                  <button
-                    key={step.id}
-                    type="button"
-                    className={`sidebar-step-btn ${activeTab === step.id ? 'active' : ''}`}
-                    onClick={() => {
-                      setActiveTab(step.id);
-                      setMobileDrawerOpen(false);
-                    }}
-                  >
-                    <span className="sidebar-step-num">{step.num}</span>
-                    <div className="sidebar-step-text">
-                      <span
-                        className="sidebar-step-title"
-                        style={{ display: 'flex', alignItems: 'center', gap: 5 }}
+            const catSteps = WORKSPACE_STEPS.filter((s) => s.category === catKey);
+            const iconMap: Record<WorkspaceTab, React.ReactNode> = {
+              studio: <IdCard size={13} />,
+              designer: <Palette size={13} />,
+              registry: <ClipboardList size={13} />,
+              batch: <FileSpreadsheet size={13} />,
+              settings: <Settings size={13} />,
+            };
+
+            return (
+              <div key={catKey} className={`sidebar-card ${meta.cardClass}`}>
+                <div className="sidebar-section-title">
+                  <span>{meta.title}</span>
+                  <span className={`cat-badge ${catKey}`}>{meta.badge}</span>
+                </div>
+                <div className="sidebar-cat-sub">{meta.sub}</div>
+
+                <nav className="sidebar-steps" aria-label={meta.title}>
+                  {catSteps.map((step) => {
+                    const pillValue =
+                      step.id === 'registry'
+                        ? cards.length
+                        : step.id === 'studio' && draftVault.length > 0
+                          ? `${draftVault.length} ร่าง`
+                          : step.id === 'designer' && hasUnsavedDesignChanges
+                            ? 'รอกดบันทึก'
+                            : null;
+
+                    return (
+                      <button
+                        key={step.id}
+                        type="button"
+                        className={`sidebar-step-btn ${activeTab === step.id ? 'active' : ''}`}
+                        onClick={() => {
+                          setActiveTab(step.id);
+                          setMobileDrawerOpen(false);
+                        }}
                       >
-                        {iconMap[step.id]}
-                        <span>{step.title}</span>
-                      </span>
-                      <span className="sidebar-step-sub">{step.subtitle}</span>
-                    </div>
-                    {pillValue !== null && <span className="sidebar-step-pill">{pillValue}</span>}
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
+                        <span className="sidebar-step-num">{step.num}</span>
+                        <div className="sidebar-step-text">
+                          <span
+                            className="sidebar-step-title"
+                            style={{ display: 'flex', alignItems: 'center', gap: 5 }}
+                          >
+                            {iconMap[step.id]}
+                            <span>{step.title}</span>
+                          </span>
+                          <span className="sidebar-step-sub">{step.subtitle}</span>
+                        </div>
+                        {pillValue !== null && <span className="sidebar-step-pill">{pillValue}</span>}
+                      </button>
+                    );
+                  })}
+                </nav>
 
-          {/* 2. Cleanly Separated Quick Utilities & Data Storage Tools */}
+                {catKey === 'work' && (
+                  <div className="sidebar-quick-grid">
+                    <button
+                      type="button"
+                      className="sidebar-tool-btn accent"
+                      onClick={() => {
+                        setDraft(buildBlankCardWithDefaults());
+                        setActiveTab('studio');
+                        setMobileDrawerOpen(false);
+                      }}
+                    >
+                      <Plus size={13} />
+                      <span>เพิ่มบัตรใหม่</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="sidebar-tool-btn"
+                      onClick={() => {
+                        handleSaveToDraftVault();
+                        setMobileDrawerOpen(false);
+                      }}
+                    >
+                      <Archive size={13} color="#15803d" />
+                      <span>เก็บร่าง ({draftVault.length})</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="sidebar-tool-btn full-span warn"
+                      disabled={selectedCards.length === 0}
+                      onClick={() => {
+                        triggerPrintCards(selectedCards);
+                        setMobileDrawerOpen(false);
+                      }}
+                    >
+                      <Printer size={13} />
+                      <span>สั่งพิมพ์บัตรที่เลือก ({selectedCards.length} ใบ)</span>
+                    </button>
+                  </div>
+                )}
+
+                {catKey === 'edit' && (
+                  <div className="sidebar-quick-grid">
+                    <button
+                      type="button"
+                      className="sidebar-tool-btn warn"
+                      onClick={() => {
+                        handleAutoFixDraftAndTemplate();
+                        setMobileDrawerOpen(false);
+                      }}
+                      title="ตรวจสอบและแก้คำสะกดหน้า–หลังบัตรอัตโนมัติ"
+                    >
+                      <Wand2 size={13} />
+                      <span>แก้คำสะกด</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`sidebar-tool-btn ${hasUnsavedDesignChanges ? 'warn' : 'accent'}`}
+                      onClick={() => {
+                        handleSaveAllDesign();
+                        setMobileDrawerOpen(false);
+                      }}
+                      title="บันทึกการออกแบบหน้า–หลังและตั้งค่าทั้งหมด"
+                    >
+                      <Save size={13} />
+                      <span>{hasUnsavedDesignChanges ? 'บันทึกแบบ*' : 'บันทึกแบบแล้ว'}</span>
+                    </button>
+                  </div>
+                )}
+
+                {catKey === 'upload' && (
+                  <div className="sidebar-quick-grid">
+                    <button
+                      type="button"
+                      className="sidebar-tool-btn info"
+                      onClick={() => {
+                        quickPhotoInputRef.current?.click();
+                        setMobileDrawerOpen(false);
+                      }}
+                      title="อัปโหลดและครอปรูปถ่ายผู้ถือบัตรลงแบบฟอร์ม"
+                    >
+                      <ImagePlus size={13} />
+                      <span>อัปโหลดรูปบัตร</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="sidebar-tool-btn info"
+                      onClick={() => {
+                        quickLogoInputRef.current?.click();
+                        setMobileDrawerOpen(false);
+                      }}
+                      title="เปลี่ยนตราสัญลักษณ์หน่วยงานบนบัตรและใบรับรอง"
+                    >
+                      <Upload size={13} />
+                      <span>อัปโหลดโลโก้</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="sidebar-tool-btn"
+                      onClick={() => {
+                        systemImportInputRef.current?.click();
+                        setMobileDrawerOpen(false);
+                      }}
+                    >
+                      <Upload size={13} color="#1d4ed8" />
+                      <span>กู้คืน (.json)</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="sidebar-tool-btn"
+                      onClick={() => {
+                        handleExportFullSystem();
+                        setMobileDrawerOpen(false);
+                      }}
+                    >
+                      <Download size={13} color="var(--brand-primary)" />
+                      <span>สำรอง (.json)</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          {/* 4. Compact Active Template Status */}
           <div className="sidebar-card">
             <div className="sidebar-section-title">
-              <span>เครื่องมือด่วน & สำรองข้อมูล</span>
-            </div>
-            <div className="sidebar-tools-list">
-              <button
-                type="button"
-                className="sidebar-tool-btn"
-                onClick={() => {
-                  setDraft(buildBlankCardWithDefaults());
-                  setActiveTab('studio');
-                  setMobileDrawerOpen(false);
-                }}
-              >
-                <Plus size={14} color="var(--brand-primary)" />
-                <span>เพิ่มบัตรใหม่ (เติมค่าจำประจำ)</span>
-              </button>
-              <button
-                type="button"
-                className="sidebar-tool-btn"
-                onClick={() => {
-                  handleSaveToDraftVault();
-                  setMobileDrawerOpen(false);
-                }}
-              >
-                <Archive size={14} color="#1d4ed8" />
-                <span>เก็บร่างปัจจุบัน ({draftVault.length})</span>
-              </button>
-              <button
-                type="button"
-                className="sidebar-tool-btn"
-                disabled={selectedCards.length === 0}
-                onClick={() => {
-                  triggerPrintCards(selectedCards);
-                  setMobileDrawerOpen(false);
-                }}
-              >
-                <Printer size={14} color="#b45309" />
-                <span>พิมพ์บัตรที่เลือก ({selectedCards.length})</span>
-              </button>
-              <button
-                type="button"
-                className="sidebar-tool-btn"
-                onClick={() => {
-                  handleExportFullSystem();
-                  setMobileDrawerOpen(false);
-                }}
-              >
-                <Download size={14} color="var(--brand-primary)" />
-                <span>สำรองข้อมูล + ออกแบบ (.json)</span>
-              </button>
-              <button
-                type="button"
-                className="sidebar-tool-btn"
-                onClick={() => {
-                  systemImportInputRef.current?.click();
-                  setMobileDrawerOpen(false);
-                }}
-              >
-                <Upload size={14} color="var(--ink-body)" />
-                <span>กู้คืนทั้งระบบ (.json)</span>
-              </button>
-            </div>
-          </div>
-
-          {/* 3. Active Template & Design Save Status */}
-          <div className="sidebar-card">
-            <div className="sidebar-section-title">
-              <span>แม่แบบที่ใช้งาน & สถานะบันทึก</span>
+              <span>แม่แบบที่ใช้งานปัจจุบัน</span>
+              <ShieldCheck size={14} color="var(--brand-primary)" />
             </div>
             <div className="sidebar-status-box">
               <div>
                 ชุดแม่แบบ:{' '}
                 <strong>
-                  {savedProfiles.find((p) => p.id === activeProfileId)?.name || 'ปรับแต่งอิสระปัจจุบัน'}
+                  {savedProfiles.find((p) => p.id === activeProfileId)?.name || 'เรียบง่าย ทางการ (ปัจจุบัน)'}
                 </strong>
               </div>
               <div style={{ color: hasUnsavedDesignChanges ? '#b45309' : '#15803d', fontWeight: 600 }}>
@@ -1322,17 +1473,6 @@ export function App() {
               <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
                 ทะเบียน: {cards.length} บัตร · คลังร่าง: {draftVault.length} ใบ
               </div>
-              <button
-                type="button"
-                className="sidebar-tool-btn accent"
-                onClick={() => {
-                  handleSaveAllDesign();
-                  setMobileDrawerOpen(false);
-                }}
-              >
-                <Save size={13} />
-                <span>บันทึกการออกแบบทั้งหมด</span>
-              </button>
             </div>
           </div>
         </aside>

@@ -102,7 +102,10 @@ export function SettingsWorkspace({
         <section className="panel-card">
           <div className="panel-header">
             <div>
-              <h2 className="panel-title">ตราสัญลักษณ์ประจำหน่วยงาน</h2>
+              <div className="panel-title-row">
+                <h2 className="panel-title">ตราสัญลักษณ์ประจำหน่วยงาน</h2>
+                <span className="cat-badge upload">หมวดอัปโหลดตรา</span>
+              </div>
               <p className="panel-subtitle">
                 ค่าเริ่มต้นคือตรากรุงเทพมหานครความละเอียดสูง รองรับ PNG / JPG / SVG
               </p>
@@ -168,7 +171,10 @@ export function SettingsWorkspace({
         <section className="panel-card">
           <div className="panel-header">
             <div>
-              <h2 className="panel-title">ปรับเทียบระยะพิมพ์ A4 & เส้นตัดบัตร</h2>
+              <div className="panel-title-row">
+                <h2 className="panel-title">ปรับเทียบระยะพิมพ์ A4 & เส้นตัดบัตร</h2>
+                <span className="cat-badge edit">หมวดแก้ไข</span>
+              </div>
               <p className="panel-subtitle">
                 ชดเชยระยะเครื่องพิมพ์ (mm) และเลือกรูปแบบเส้นตัดบัตรขนาด 8.5 × 5.5 ซม.
               </p>
@@ -325,7 +331,10 @@ export function SettingsWorkspace({
         <section className="panel-card">
           <div className="panel-header">
             <div>
-              <h2 className="panel-title">ข้อมูลผู้ออกบัตรกลาง (ใช้ร่วมกันทุกบัตร)</h2>
+              <div className="panel-title-row">
+                <h2 className="panel-title">ข้อมูลผู้ออกบัตรกลาง (ใช้ร่วมกันทุกบัตร)</h2>
+                <span className="cat-badge edit">หมวดแก้ไข</span>
+              </div>
               <p className="panel-subtitle">
                 ชื่อ ตำแหน่ง และลายเซ็นอิเล็กทรอนิกส์จะถูกนำไปแสดงอัตโนมัติ
               </p>
@@ -483,7 +492,10 @@ export function SettingsWorkspace({
         <section className="panel-card">
           <div className="panel-header">
             <div>
-              <h2 className="panel-title">ความปลอดภัยและสถานะการจัดเก็บข้อมูล</h2>
+              <div className="panel-title-row">
+                <h2 className="panel-title">ความปลอดภัยและสถานะการจัดเก็บข้อมูล</h2>
+                <span className="cat-badge upload">หมวดอัปโหลด & สำรอง</span>
+              </div>
               <p className="panel-subtitle">
                 จัดเก็บถาวรใน IndexedDB ภายในเครื่อง รองรับรูปถ่ายความละเอียดสูงหลายร้อยใบ
               </p>

@@ -171,14 +171,15 @@ export function CardDesignerWorkspace({
       <section className="panel-card" aria-label="เครื่องมือออกแบบและแก้ไขรายละเอียดบัตร">
         <div className="panel-header">
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <div className="panel-title-row">
               <h2 className="panel-title">ออกแบบหน้า–หลังบัตร & ใบรับรอง</h2>
+              <span className="cat-badge edit">หมวดแก้ไข</span>
               <span className={hasUnsavedDesignChanges ? 'designer-unsaved-dot' : 'designer-saved-dot'}>
                 {hasUnsavedDesignChanges ? 'มีการแก้ไขใหม่' : `บันทึกล่าสุด ${formatShortTime(lastDesignSavedAt)}`}
               </span>
             </div>
             <p className="panel-subtitle">
-              แยกหมวดเครื่องมือชัดเจน พร้อมปุ่มบันทึกทุกการออกแบบ ตราผู้ออกบัตร และระยะพิมพ์ครบในคลิกเดียว
+              เลือกเทมเพลตเรียบง่าย ปรับข้อความหน้า–หลัง ลายไทย และบันทึกครบทุกการตั้งค่าในคลิกเดียว
             </p>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -205,14 +206,14 @@ export function CardDesignerWorkspace({
               type="button"
               className="btn btn-secondary btn-sm"
               onClick={onResetTemplate}
-              title="รีเซ็ตข้อความและการออกแบบกลับเป็นมาตรฐาน กทม."
+              title="รีเซ็ตข้อความและการออกแบบกลับเป็นมาตรฐานเรียบง่าย กทม."
             >
               <RotateCcw size={13} /> คืนค่ามาตรฐาน
             </button>
           </div>
         </div>
 
-        {/* 1-Click Official Presets + Comprehensive Saved Profiles */}
+        {/* 1-Click Simplified Visual Presets + Comprehensive Saved Profiles */}
         <div
           style={{
             padding: '10px 18px',
@@ -235,20 +236,29 @@ export function CardDesignerWorkspace({
                 gap: 5,
               }}
             >
-              <Sparkles size={12} color="var(--brand-primary)" /> ชุดรูปแบบสำเร็จรูป (คลิกใช้ทันที)
+              <Sparkles size={12} color="var(--brand-primary)" /> เทมเพลตสำเร็จรูปแนะนำ (คลิกเดียวเปลี่ยนทันที)
             </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {CARD_STYLE_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  title={preset.description}
-                  onClick={() => onApplyPreset(preset)}
-                >
-                  {preset.name}
-                </button>
-              ))}
+            <div className="preset-card-grid">
+              {CARD_STYLE_PRESETS.map((preset) => {
+                const isPresetActive =
+                  tpl.visualTheme === preset.patch.visualTheme &&
+                  tpl.showWatermark === Boolean(preset.patch.showWatermark) &&
+                  tpl.photoShape === (preset.patch.photoShape || tpl.photoShape);
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className={`preset-card-btn ${isPresetActive ? 'active' : ''}`}
+                    onClick={() => onApplyPreset(preset)}
+                  >
+                    <span className="preset-card-name">
+                      {isPresetActive ? '✓ ' : ''}
+                      {preset.name}
+                    </span>
+                    <span className="preset-card-desc">{preset.description}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -257,7 +267,10 @@ export function CardDesignerWorkspace({
               <div className="group-box-title-wrap">
                 <span className="group-box-num">★</span>
                 <div>
-                  <div className="group-box-title">คลังแม่แบบที่บันทึก & นำเข้า–ส่งออก (.json)</div>
+                  <div className="panel-title-row" style={{ gap: 6 }}>
+                    <div className="group-box-title">คลังแม่แบบที่บันทึก & นำเข้า–ส่งออก (.json)</div>
+                    <span className="cat-badge upload">หมวดอัปโหลด / สำรอง .json</span>
+                  </div>
                   <div className="group-box-sub">
                     {activeProfile
                       ? `กำลังใช้งาน: "${activeProfile.name}"`
@@ -855,7 +868,7 @@ export function CardDesignerWorkspace({
                       onChange={(e) => patch('showQrCode', e.target.checked)}
                       style={{ width: 16, height: 16, accentColor: 'var(--brand-primary)' }}
                     />
-                    แสดง QR Code ตรวจสอบบัตรมุมขวาล่าง (สแกนดูข้อมูลยืนยันได้จริง)
+                    แสดง QR Code ตรวจสอบบัตร (ด้านหลังบัตร มุมขวาล่าง เหนือเลขที่บัตร)
                   </label>
 
                   {tpl.showQrCode && (

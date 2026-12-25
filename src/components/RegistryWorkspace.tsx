@@ -161,7 +161,10 @@ export function RegistryWorkspace({
     <section className="panel-card" aria-label="ทะเบียนบัตร อสส.">
       <div className="panel-header">
         <div>
-          <h2 className="panel-title">ทะเบียนผู้ได้รับมอบหมาย (อสส.)</h2>
+          <div className="panel-title-row">
+            <h2 className="panel-title">ทะเบียนผู้ได้รับมอบหมาย (อสส.)</h2>
+            <span className="cat-badge work">หมวดทำงาน · พิมพ์ชุด</span>
+          </div>
           <p className="panel-subtitle">
             ค้นหา กรองสถานะ เลือกพิมพ์แบบชุด A4 ({perPage} ใบ/แผ่น) หรือส่งออกเอกสารรายบุคคล
           </p>

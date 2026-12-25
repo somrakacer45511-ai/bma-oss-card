@@ -242,7 +242,10 @@ export function BatchImportWorkspace({
         <section className="panel-card">
           <div className="panel-header">
             <div>
-              <h2 className="panel-title">นำเข้าข้อมูลจำนวนมาก (Excel / CSV / JSON)</h2>
+              <div className="panel-title-row">
+                <h2 className="panel-title">นำเข้าข้อมูลจำนวนมาก (Excel / CSV / JSON)</h2>
+                <span className="cat-badge upload">หมวดอัปโหลด</span>
+              </div>
               <p className="panel-subtitle">
                 อ่านคอลัมน์ภาษาไทยและอังกฤษอัตโนมัติ แปลงวันที่ พ.ศ./ค.ศ. พร้อมตรวจสอบซ้ำก่อนบันทึก
               </p>
@@ -418,7 +421,10 @@ export function BatchImportWorkspace({
         <section className="panel-card">
           <div className="panel-header">
             <div>
-              <h2 className="panel-title">ส่งออกข้อมูล & เครื่องมือจัดการชุดข้อมูล</h2>
+              <div className="panel-title-row">
+                <h2 className="panel-title">ส่งออกข้อมูล & เครื่องมือจัดการชุดข้อมูล</h2>
+                <span className="cat-badge work">ส่งออก & ประมวลผล</span>
+              </div>
               <p className="panel-subtitle">
                 ส่งออกทะเบียนเป็น Excel, CSV, ไฟล์สำรอง JSON หรือสั่งคำนวณค่าอัตโนมัติทั้งระบบ
               </p>
