@@ -505,78 +505,78 @@ export function auditCardText(card: VolunteerCard, settings: AppSettings): TextA
   const effectiveIssuerName = card.issuerName || settings.issuerName || '';
   const effectiveIssuerPos = card.issuerPosition || settings.issuerPosition || '';
 
-  // Front Card checks
-  inspectTextField(issues, 'cardNumber', 'front', 'เลขที่บัตร (หน้าบัตร)', card.cardNumber, { required: true, maxRecommendedLen: 16 });
+  // Back Card checks (Seal, Title, Card Number, Agency & Dates)
+  inspectTextField(issues, 'cardNumber', 'back', 'เลขที่บัตร (หลังบัตร)', card.cardNumber, { required: true, maxRecommendedLen: 16 });
   if (card.cardNumber && !/^\d{1,5}\/\d{4}$/.test(toArabicDigits(card.cardNumber).replace(/\s+/g, ''))) {
     issues.push({
       id: 'cardNumber-format',
-      scope: 'front',
+      scope: 'back',
       fieldLabel: 'เลขที่บัตร',
       severity: 'warning',
       message: `รูปแบบเลขที่บัตร "${card.cardNumber}" ไม่ตรงรูปแบบมาตรฐาน 0001/2569`,
       suggestion: 'ใช้รูปแบบ เลขลำดับ/ปี พ.ศ. เช่น 0001/2569',
     });
   }
-  inspectTextField(issues, 'issueDate', 'front', 'วันที่ออกบัตร (หน้าบัตร)', card.issueDate, { required: true });
-  inspectTextField(issues, 'expiryDate', 'front', 'วันหมดอายุบัตร (หน้าบัตร)', card.expiryDate, { required: true });
+  inspectTextField(issues, 'issueDate', 'back', 'วันที่ออกบัตร (หลังบัตร)', card.issueDate, { required: true });
+  inspectTextField(issues, 'expiryDate', 'back', 'วันหมดอายุบัตร (หลังบัตร)', card.expiryDate, { required: true });
   if (card.issueDate && card.expiryDate && parseCardDateToIso(card.expiryDate) <= parseCardDateToIso(card.issueDate)) {
     issues.push({
       id: 'expiry-before-issue',
-      scope: 'front',
+      scope: 'back',
       fieldLabel: 'วันหมดอายุบัตร',
       severity: 'error',
       message: 'วันหมดอายุอยู่ก่อนหรือตรงกับวันที่ออกบัตร',
     });
   }
-  inspectTextField(issues, 'issuingOffice', 'front', 'หน่วยงานออกบัตร (หน้าบัตร)', effectiveOffice, { required: true, maxRecommendedLen: 46 });
-  inspectTextField(issues, 'frontTitle1', 'front', 'หัวเรื่องบรรทัด ๑ (หน้าบัตร)', tpl.frontTitle1, { required: true });
-  inspectTextField(issues, 'frontTitle2', 'front', 'หัวเรื่องบรรทัด ๒ (หน้าบัตร)', tpl.frontTitle2, { required: true });
-  inspectTextField(issues, 'frontProject1', 'front', 'ชื่อโครงการบรรทัด ๑ (หน้าบัตร)', tpl.frontProjectLine1);
-  inspectTextField(issues, 'frontDepartment', 'front', 'ชื่อหน่วยงานหลัก (หน้าบัตร)', tpl.frontDepartment, { required: true });
+  inspectTextField(issues, 'issuingOffice', 'back', 'หน่วยงานออกบัตร (หลังบัตร)', effectiveOffice, { required: true, maxRecommendedLen: 46 });
+  inspectTextField(issues, 'frontTitle1', 'back', 'หัวเรื่องบรรทัด ๑ (หลังบัตร)', tpl.frontTitle1, { required: true });
+  inspectTextField(issues, 'frontTitle2', 'back', 'หัวเรื่องบรรทัด ๒ (หลังบัตร)', tpl.frontTitle2, { required: true });
+  inspectTextField(issues, 'frontProject1', 'back', 'ชื่อโครงการบรรทัด ๑ (หลังบัตร)', tpl.frontProjectLine1);
+  inspectTextField(issues, 'frontDepartment', 'back', 'ชื่อหน่วยงานหลัก (หลังบัตร)', tpl.frontDepartment, { required: true });
 
-  // Back Card checks
+  // Front Card checks (Photo, Citizen ID, Name, Affiliation & Issuer)
   const cidValidation = validateThaiCitizenId(card.citizenId);
   if (!cidValidation.digits) {
     issues.push({
       id: 'cid-empty',
-      scope: 'back',
-      fieldLabel: 'เลขประจำตัวประชาชน (หลังบัตร)',
+      scope: 'front',
+      fieldLabel: 'เลขประจำตัวประชาชน (หน้าบัตร)',
       severity: 'error',
-      message: 'ยังไม่ได้กรอกเลขประจำตัวประชาชน ทำให้ช่องข้อมูลหลังบัตรว่าง',
+      message: 'ยังไม่ได้กรอกเลขประจำตัวประชาชน ทำให้ช่องข้อมูลหน้าบัตรว่าง',
     });
   } else if (!cidValidation.isComplete) {
     issues.push({
       id: 'cid-incomplete',
-      scope: 'back',
-      fieldLabel: 'เลขประจำตัวประชาชน (หลังบัตร)',
+      scope: 'front',
+      fieldLabel: 'เลขประจำตัวประชาชน (หน้าบัตร)',
       severity: 'error',
       message: `เลขบัตรประชาชนมีเพียง ${cidValidation.digits.length} หลัก (ต้องครบ 13 หลัก ตัวเลขหาย ${13 - cidValidation.digits.length} หลัก)`,
     });
   } else if (!cidValidation.isValid) {
     issues.push({
       id: 'cid-checksum',
-      scope: 'back',
-      fieldLabel: 'เลขประจำตัวประชาชน (หลังบัตร)',
+      scope: 'front',
+      fieldLabel: 'เลขประจำตัวประชาชน (หน้าบัตร)',
       severity: 'warning',
       message: 'เลขตรวจหลัก (Check Digit) ของบัตรประชาชนไม่ตรงตามสูตรกรมการปกครอง (กรุณาทวนตัวเลข)',
     });
   }
 
-  inspectTextField(issues, 'fullName', 'back', 'ชื่อ - สกุล (หลังบัตร & ใบรับรอง)', card.fullName, { required: true, maxRecommendedLen: 40 });
+  inspectTextField(issues, 'fullName', 'front', 'ชื่อ - สกุล (หน้าบัตร & ใบรับรอง)', card.fullName, { required: true, maxRecommendedLen: 40 });
   if (card.fullName.trim() && !/\s/.test(card.fullName.trim())) {
     issues.push({
       id: 'fullName-no-space',
-      scope: 'back',
+      scope: 'front',
       fieldLabel: 'ชื่อ - สกุล',
       severity: 'warning',
       message: 'ไม่พบช่องว่างคั่นระหว่างชื่อและนามสกุล อาจทำให้นามสกุลหายไป',
     });
   }
-  inspectTextField(issues, 'affiliation', 'back', 'สังกัด / ศูนย์ฯ (หลังบัตร)', card.affiliation, { required: true, maxRecommendedLen: 44 });
-  inspectTextField(issues, 'position', 'back', 'ตำแหน่งผู้ถือบัตร', card.position, { maxRecommendedLen: 40 });
-  inspectTextField(issues, 'issuerName', 'back', 'ชื่อผู้ออกบัตร (หลังบัตร & ใบรับรอง)', effectiveIssuerName, { required: true, maxRecommendedLen: 36 });
-  inspectTextField(issues, 'issuerPos', 'back', 'ตำแหน่งผู้ออกบัตร (หลังบัตร & ใบรับรอง)', effectiveIssuerPos, { required: true, maxRecommendedLen: 48 });
-  inspectTextField(issues, 'backFootnote', 'back', 'หมายเหตุท้ายบัตร (หลังบัตร)', tpl.backFootnote, { required: true });
+  inspectTextField(issues, 'affiliation', 'front', 'สังกัด / ศูนย์ฯ (หน้าบัตร)', card.affiliation, { required: true, maxRecommendedLen: 44 });
+  inspectTextField(issues, 'position', 'front', 'ตำแหน่งผู้ถือบัตร', card.position, { maxRecommendedLen: 40 });
+  inspectTextField(issues, 'issuerName', 'front', 'ชื่อผู้ออกบัตร (หน้าบัตร & ใบรับรอง)', effectiveIssuerName, { required: true, maxRecommendedLen: 36 });
+  inspectTextField(issues, 'issuerPos', 'front', 'ตำแหน่งผู้ออกบัตร (หน้าบัตร & ใบรับรอง)', effectiveIssuerPos, { required: true, maxRecommendedLen: 48 });
+  inspectTextField(issues, 'backFootnote', 'front', 'หมายเหตุท้ายบัตร (หน้าบัตร)', tpl.backFootnote, { required: true });
 
   // Certificate checks
   inspectTextField(issues, 'certOrgTitle', 'cert', 'ชื่อหน่วยงานบนใบรับรอง', tpl.certOrgTitle, { required: true });
@@ -639,12 +639,12 @@ export function autoFixTemplateTypography(template: CardTemplateConfig): {
   const next = { ...template };
 
   const tplFields: Array<[keyof CardTemplateConfig, string]> = [
-    ['frontTitle1', 'หัวเรื่องหน้าบัตร ๑'],
-    ['frontTitle2', 'หัวเรื่องหน้าบัตร ๒'],
-    ['frontProjectLine1', 'โครงการหน้าบัตร ๑'],
-    ['frontProjectLine2', 'โครงการหน้าบัตร ๒'],
-    ['frontDepartment', 'หน่วยงานหน้าบัตร'],
-    ['frontSubDepartment', 'สังกัดหน้าบัตร'],
+    ['frontTitle1', 'หัวเรื่องหลังบัตร ๑'],
+    ['frontTitle2', 'หัวเรื่องหลังบัตร ๒'],
+    ['frontProjectLine1', 'โครงการหลังบัตร ๑'],
+    ['frontProjectLine2', 'โครงการหลังบัตร ๒'],
+    ['frontDepartment', 'หน่วยงานหลังบัตร'],
+    ['frontSubDepartment', 'สังกัดหลังบัตร'],
     ['backCitizenLabel', 'ป้ายเลขประชาชน'],
     ['backNameLabel', 'ป้ายชื่อ-สกุล'],
     ['backAffiliationLabel', 'ป้ายสังกัด'],

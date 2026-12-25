@@ -155,7 +155,7 @@ export const CARD_STYLE_PRESETS: CardStylePreset[] = [
   {
     id: 'official-clean',
     name: 'เรียบง่าย ทางการ (แนะนำ)',
-    description: 'พื้นขาวสะอาด แถบเขียวมรกต-ทองบางด้านบน QR หลังบัตรมุมขวาล่าง ใบรับรองลายกนกทอง',
+    description: 'พื้นขาวสะอาด แถบเขียวมรกต-ทองบางด้านบน QR หลังบัตรเหนือวันหมดอายุ ใบรับรองลายกนกทอง',
     patch: {
       visualTheme: 'emerald-header',
       themeAccent: 'emerald',
@@ -178,7 +178,7 @@ export const CARD_STYLE_PRESETS: CardStylePreset[] = [
   {
     id: 'official-classic',
     name: 'มาตรฐานขาว-ดำ กทม.',
-    description: 'พื้นขาวล้วนแบบราชการดั้งเดิม กรอบภาพเหลี่ยม พร้อม QR หลังบัตรมุมขวาล่าง',
+    description: 'พื้นขาวล้วนแบบราชการดั้งเดิม กรอบภาพเหลี่ยม พร้อม QR หลังบัตรเหนือวันหมดอายุ',
     patch: {
       visualTheme: 'classic',
       themeAccent: 'emerald',
@@ -201,7 +201,7 @@ export const CARD_STYLE_PRESETS: CardStylePreset[] = [
   {
     id: 'ceremonial-double',
     name: 'พิธีการ กรอบคู่ + ลายน้ำ',
-    description: 'กรอบคู่สองชั้นเขียวมรกต-ทอง ลายน้ำบางกลางบัตร QR หลังบัตร และใบรับรองลายประจำยาม',
+    description: 'กรอบคู่สองชั้นเขียวมรกต-ทอง ลายน้ำบางกลางบัตร QR หลังบัตรเหนือวันหมดอายุ และใบรับรองลายประจำยาม',
     patch: {
       visualTheme: 'emerald-double',
       themeAccent: 'emerald',

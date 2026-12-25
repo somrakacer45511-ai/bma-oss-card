@@ -972,7 +972,7 @@ export function StudioWorkspace({
 
                 <div className="field-group">
                   <label className="field-label" htmlFor="field-issuingOffice">
-                    หน่วยงานหน้าบัตร (ว่าง = ใช้ค่ากลาง)
+                    หน่วยงานหลังบัตร (ว่าง = ใช้ค่ากลาง)
                   </label>
                   <input
                     id="field-issuingOffice"
@@ -1207,7 +1207,7 @@ export function StudioWorkspace({
                 type="button"
                 className={`btn btn-sm ${tpl.showQrCode ? 'btn-primary' : 'btn-secondary'}`}
                 onClick={() => onPatchTemplate('showQrCode', !tpl.showQrCode)}
-                title="เปิด/ปิด QR Code ด้านหลังบัตร มุมขวาล่าง เหนือเลขที่บัตร"
+                title="เปิด/ปิด QR Code ด้านหลังบัตร (ข้างบนหัวข้อ บัตรหมดอายุ)"
               >
                 <QrCode size={13} /> QR หลังบัตร
               </button>

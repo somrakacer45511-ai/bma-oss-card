@@ -162,7 +162,7 @@ export function SettingsWorkspace({
               )}
             </div>
             <p className="field-hint">
-              ตราสัญลักษณ์นี้จะแสดงทั้งบนด้านหน้าบัตรประจำตัวและส่วนหัวของใบรับรอง A4 ทุกใบ
+              ตราสัญลักษณ์นี้จะแสดงทั้งบนด้านหลังบัตรประจำตัวและส่วนหัวของใบรับรอง A4 ทุกใบ
             </p>
           </div>
         </section>
@@ -416,7 +416,7 @@ export function SettingsWorkspace({
 
             <div className="field-group">
               <label className="field-label" htmlFor="setting-issuingOffice">
-                สังกัดหน่วยงานผู้ออกบัตร (ด้านหน้าบัตร)
+                สังกัดหน่วยงานผู้ออกบัตร (ด้านหลังบัตร)
               </label>
               <input
                 id="setting-issuingOffice"

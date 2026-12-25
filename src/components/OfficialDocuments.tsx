@@ -95,6 +95,178 @@ export function OfficialCardFront({ card, settings, cutGuide }: CardProps) {
   const guide = cutGuide ?? settings.calibration.cutGuide;
   const logoSrc = settings.logoSrc || DEFAULT_LOGO_SRC;
   const fs = tpl.fontScale || 1;
+
+  const classes = [
+    'official-card',
+    `cut-${guide}`,
+    `theme-${tpl.visualTheme}`,
+    tpl.showDottedGuides ? 'has-dotted-guides' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  const extraRowCount =
+    (tpl.showHolderPositionOnBack ? 1 : 0) + (tpl.showDistrictOnBack ? 1 : 0);
+  const isCompact = extraRowCount >= 1;
+
+  const infoW = tpl.visualTheme === 'emerald-double' ? 190 : 199;
+  const cidDisplay =
+    formatDigitsByStyle(resolved.citizenId, tpl.numeralStyle) || '_ _ _ _ _ _ _ _ _ _ _ _ _';
+
+  const cidLabelPx = measureFitFontPx(tpl.backCitizenLabel, infoW, 12.6 * fs, 8.2, tpl.cardFont, '700');
+  const cidValPx = measureFitFontPx(cidDisplay, infoW - 12, 13.0 * fs, 8.6, tpl.cardFont, '400');
+
+  const namePx = measureFitFontPx(
+    resolved.fullName || '',
+    infoW - 44,
+    (isCompact ? 12.6 : 13.2) * fs,
+    7.4,
+    tpl.cardFont,
+    '400',
+  );
+  const affPx = measureFitFontPx(
+    resolved.affiliation || '',
+    infoW - 32,
+    (isCompact ? 12.4 : 13.0) * fs,
+    7.4,
+    tpl.cardFont,
+    '400',
+  );
+  const posPx = measureFitFontPx(resolved.position || '', infoW - 40, 12.2 * fs, 7.2, tpl.cardFont, '400');
+  const distPx = measureFitFontPx(resolved.district || '', infoW - 42, 12.2 * fs, 7.2, tpl.cardFont, '400');
+
+  const issuerNamePx = measureFitFontPx(
+    `(${resolved.issuerName || ''})`,
+    infoW,
+    11.6 * fs,
+    7.4,
+    tpl.cardFont,
+    '400',
+  );
+  const issuerPosLine = `${tpl.backIssuerPosPrefix} ${resolved.issuerPosition}`.trim();
+  const issuerPosPx = measureFitFontPx(issuerPosLine, infoW, 11.4 * fs, 7.0, tpl.cardFont, '400');
+  const footnotePx = measureFitFontPx(tpl.backFootnote, 306, 8.3, 5.5, tpl.cardFont, '400');
+
+  return (
+    <div className={classes} style={getCardCssVars(settings)}>
+      {tpl.visualTheme === 'emerald-header' && <div className="card-theme-bar" />}
+      {tpl.showWatermark && (
+        <img className="card-watermark" src={logoSrc} alt="" aria-hidden="true" />
+      )}
+      {guide === 'crop' && <CropMarks />}
+
+      <div className="official-card-back-inner">
+        <div className="official-card-photo-col">
+          <div
+            className={`official-card-photo-box ${
+              tpl.photoShape === 'rounded' ? 'is-rounded' : ''
+            }`}
+          >
+            {resolved.photo ? (
+              <img src={resolved.photo} alt={`รูปถ่าย ${resolved.fullName || 'ผู้ถือบัตร'}`} />
+            ) : (
+              <svg
+                width="34"
+                height="34"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="#cbd5e1"
+                strokeWidth="1.25"
+                aria-hidden="true"
+              >
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                <circle cx="12" cy="7" r="4" />
+              </svg>
+            )}
+          </div>
+          <div className="official-card-holder-sign">
+            <div className="official-card-holder-sign-line">
+              {resolved.holderSignature && (
+                <img src={resolved.holderSignature} alt="ลายมือชื่อผู้ถือบัตร" />
+              )}
+            </div>
+            <div className="official-card-holder-sign-label">{tpl.backHolderSignLabel}</div>
+          </div>
+        </div>
+
+        <div className="official-card-info-col">
+          <div>
+            <div className="official-card-citizen-label" style={{ fontSize: `${cidLabelPx}px` }}>
+              {tpl.backCitizenLabel}
+            </div>
+            <div className="official-card-citizen-value" style={{ fontSize: `${cidValPx}px` }}>
+              {cidDisplay}
+            </div>
+          </div>
+
+          <div className={`official-card-fields ${isCompact ? 'compact' : ''}`}>
+            <div className="official-card-field-row">
+              <span className="official-card-field-label">{tpl.backNameLabel}</span>
+              <span className="official-card-field-value" style={{ fontSize: `${namePx}px` }}>
+                {resolved.fullName || '\u00A0'}
+              </span>
+            </div>
+            <div className="official-card-field-row">
+              <span className="official-card-field-label">{tpl.backAffiliationLabel}</span>
+              <span className="official-card-field-value" style={{ fontSize: `${affPx}px` }}>
+                {resolved.affiliation || '\u00A0'}
+              </span>
+            </div>
+            {tpl.showHolderPositionOnBack && (
+              <div className="official-card-field-row">
+                <span className="official-card-field-label">{tpl.backPositionLabel}</span>
+                <span className="official-card-field-value" style={{ fontSize: `${posPx}px` }}>
+                  {resolved.position || '\u00A0'}
+                </span>
+              </div>
+            )}
+            {tpl.showDistrictOnBack && (
+              <div className="official-card-field-row">
+                <span className="official-card-field-label">{tpl.backDistrictLabel}</span>
+                <span className="official-card-field-value" style={{ fontSize: `${distPx}px` }}>
+                  {resolved.district || '\u00A0'}
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div className="official-card-issuer-block">
+            <div className={`official-card-issuer-sig-wrap ${isCompact ? 'compact' : ''}`}>
+              {resolved.issuerSignature && (
+                <img src={resolved.issuerSignature} alt="ลายเซ็นผู้ออกบัตร" />
+              )}
+            </div>
+            <div className="official-card-issuer-name" style={{ fontSize: `${issuerNamePx}px` }}>
+              (
+              <span className="official-card-issuer-name-line">
+                {resolved.issuerName || '\u00A0'}
+              </span>
+              )
+            </div>
+            <div
+              className="official-card-issuer-position"
+              style={{ fontSize: `${issuerPosPx}px` }}
+            >
+              {issuerPosLine}
+            </div>
+            <div className="official-card-issuer-role">{tpl.backIssuerRoleLabel}</div>
+          </div>
+        </div>
+      </div>
+
+      <div className="official-card-footnote" style={{ fontSize: `${footnotePx}px` }}>
+        {tpl.backFootnote}
+      </div>
+    </div>
+  );
+}
+
+export function OfficialCardBack({ card, settings, cutGuide }: CardProps) {
+  const resolved = resolveCardWithSettings(card, settings);
+  const tpl = settings.template;
+  const guide = cutGuide ?? settings.calibration.cutGuide;
+  const logoSrc = settings.logoSrc || DEFAULT_LOGO_SRC;
+  const fs = tpl.fontScale || 1;
   const isTopLeft = tpl.logoAlign === 'top-left';
 
   const classes = [
@@ -229,6 +401,13 @@ export function OfficialCardFront({ card, settings, cutGuide }: CardProps) {
           </div>
 
           <div className="official-card-meta-right">
+            {tpl.showQrCode && (
+              <div className="official-card-qr-box">
+                <CardQrSvg
+                  payload={buildCardVerificationQrText(resolved, tpl.qrContentMode || 'official')}
+                />
+              </div>
+            )}
             <div className="card-meta-line align-right">
               <span className="card-meta-label">{tpl.labelExpiryDate}</span>
               <span className="card-meta-value" style={{ fontSize: `${expiryPx}px` }}>
@@ -237,194 +416,6 @@ export function OfficialCardFront({ card, settings, cutGuide }: CardProps) {
             </div>
           </div>
         </div>
-      </div>
-    </div>
-  );
-}
-
-export function OfficialCardBack({ card, settings, cutGuide }: CardProps) {
-  const resolved = resolveCardWithSettings(card, settings);
-  const tpl = settings.template;
-  const guide = cutGuide ?? settings.calibration.cutGuide;
-  const logoSrc = settings.logoSrc || DEFAULT_LOGO_SRC;
-  const fs = tpl.fontScale || 1;
-
-  const classes = [
-    'official-card',
-    `cut-${guide}`,
-    `theme-${tpl.visualTheme}`,
-    tpl.showDottedGuides ? 'has-dotted-guides' : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
-
-  const extraRowCount =
-    (tpl.showHolderPositionOnBack ? 1 : 0) + (tpl.showDistrictOnBack ? 1 : 0);
-  const isCompact = extraRowCount >= 1;
-
-  const infoW = tpl.visualTheme === 'emerald-double' ? 190 : 199;
-  const cidDisplay =
-    formatDigitsByStyle(resolved.citizenId, tpl.numeralStyle) || '_ _ _ _ _ _ _ _ _ _ _ _ _';
-
-  const cidLabelPx = measureFitFontPx(tpl.backCitizenLabel, infoW, 12.6 * fs, 8.2, tpl.cardFont, '700');
-  const cidValPx = measureFitFontPx(cidDisplay, infoW - 12, 13.0 * fs, 8.6, tpl.cardFont, '400');
-
-  const namePx = measureFitFontPx(
-    resolved.fullName || '',
-    infoW - 44,
-    (isCompact ? 12.6 : 13.2) * fs,
-    7.4,
-    tpl.cardFont,
-    '400',
-  );
-  const affPx = measureFitFontPx(
-    resolved.affiliation || '',
-    infoW - 32,
-    (isCompact ? 12.4 : 13.0) * fs,
-    7.4,
-    tpl.cardFont,
-    '400',
-  );
-  const posPx = measureFitFontPx(resolved.position || '', infoW - 40, 12.2 * fs, 7.2, tpl.cardFont, '400');
-  const distPx = measureFitFontPx(resolved.district || '', infoW - 42, 12.2 * fs, 7.2, tpl.cardFont, '400');
-
-  const issuerAreaW = tpl.showQrCode ? infoW - 48 : infoW;
-  const issuerNamePx = measureFitFontPx(
-    `(${resolved.issuerName || ''})`,
-    issuerAreaW,
-    11.6 * fs,
-    7.4,
-    tpl.cardFont,
-    '400',
-  );
-  const issuerPosLine = `${tpl.backIssuerPosPrefix} ${resolved.issuerPosition}`.trim();
-  const issuerPosPx = measureFitFontPx(issuerPosLine, issuerAreaW, 11.4 * fs, 7.0, tpl.cardFont, '400');
-  const footnotePx = measureFitFontPx(tpl.backFootnote, 306, 8.3, 5.5, tpl.cardFont, '400');
-
-  return (
-    <div className={classes} style={getCardCssVars(settings)}>
-      {tpl.visualTheme === 'emerald-header' && <div className="card-theme-bar" />}
-      {tpl.showWatermark && (
-        <img className="card-watermark" src={logoSrc} alt="" aria-hidden="true" />
-      )}
-      {guide === 'crop' && <CropMarks />}
-
-      <div className="official-card-back-inner">
-        <div className="official-card-photo-col">
-          <div
-            className={`official-card-photo-box ${
-              tpl.photoShape === 'rounded' ? 'is-rounded' : ''
-            }`}
-          >
-            {resolved.photo ? (
-              <img src={resolved.photo} alt={`รูปถ่าย ${resolved.fullName || 'ผู้ถือบัตร'}`} />
-            ) : (
-              <svg
-                width="34"
-                height="34"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="#cbd5e1"
-                strokeWidth="1.25"
-                aria-hidden="true"
-              >
-                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                <circle cx="12" cy="7" r="4" />
-              </svg>
-            )}
-          </div>
-          <div className="official-card-holder-sign">
-            <div className="official-card-holder-sign-line">
-              {resolved.holderSignature && (
-                <img src={resolved.holderSignature} alt="ลายมือชื่อผู้ถือบัตร" />
-              )}
-            </div>
-            <div className="official-card-holder-sign-label">{tpl.backHolderSignLabel}</div>
-          </div>
-        </div>
-
-        <div className="official-card-info-col">
-          <div>
-            <div className="official-card-citizen-label" style={{ fontSize: `${cidLabelPx}px` }}>
-              {tpl.backCitizenLabel}
-            </div>
-            <div className="official-card-citizen-value" style={{ fontSize: `${cidValPx}px` }}>
-              {cidDisplay}
-            </div>
-          </div>
-
-          <div className={`official-card-fields ${isCompact ? 'compact' : ''}`}>
-            <div className="official-card-field-row">
-              <span className="official-card-field-label">{tpl.backNameLabel}</span>
-              <span className="official-card-field-value" style={{ fontSize: `${namePx}px` }}>
-                {resolved.fullName || '\u00A0'}
-              </span>
-            </div>
-            <div className="official-card-field-row">
-              <span className="official-card-field-label">{tpl.backAffiliationLabel}</span>
-              <span className="official-card-field-value" style={{ fontSize: `${affPx}px` }}>
-                {resolved.affiliation || '\u00A0'}
-              </span>
-            </div>
-            {tpl.showHolderPositionOnBack && (
-              <div className="official-card-field-row">
-                <span className="official-card-field-label">{tpl.backPositionLabel}</span>
-                <span className="official-card-field-value" style={{ fontSize: `${posPx}px` }}>
-                  {resolved.position || '\u00A0'}
-                </span>
-              </div>
-            )}
-            {tpl.showDistrictOnBack && (
-              <div className="official-card-field-row">
-                <span className="official-card-field-label">{tpl.backDistrictLabel}</span>
-                <span className="official-card-field-value" style={{ fontSize: `${distPx}px` }}>
-                  {resolved.district || '\u00A0'}
-                </span>
-              </div>
-            )}
-          </div>
-
-          <div className={`official-card-issuer-block ${tpl.showQrCode ? 'has-qr' : ''}`}>
-            <div className={`official-card-issuer-sig-wrap ${isCompact ? 'compact' : ''}`}>
-              {resolved.issuerSignature && (
-                <img src={resolved.issuerSignature} alt="ลายเซ็นผู้ออกบัตร" />
-              )}
-            </div>
-            <div className="official-card-issuer-name" style={{ fontSize: `${issuerNamePx}px` }}>
-              (
-              <span className="official-card-issuer-name-line">
-                {resolved.issuerName || '\u00A0'}
-              </span>
-              )
-            </div>
-            <div
-              className="official-card-issuer-position"
-              style={{ fontSize: `${issuerPosPx}px` }}
-            >
-              {issuerPosLine}
-            </div>
-            <div className="official-card-issuer-role">{tpl.backIssuerRoleLabel}</div>
-          </div>
-
-          {tpl.showQrCode && (
-            <div className="official-card-qr-wrap">
-              <div className="official-card-qr-box">
-                <CardQrSvg
-                  payload={buildCardVerificationQrText(resolved, tpl.qrContentMode || 'official')}
-                />
-              </div>
-              {resolved.cardNumber && (
-                <div className="official-card-qr-caption">
-                  {formatCardNumberDisplay(resolved.cardNumber, tpl.numeralStyle)}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div className="official-card-footnote" style={{ fontSize: `${footnotePx}px` }}>
-        {tpl.backFootnote}
       </div>
     </div>
   );

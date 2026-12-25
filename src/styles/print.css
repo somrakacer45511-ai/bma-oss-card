@@ -194,6 +194,7 @@
   text-align: left;
   display: flex;
   flex-direction: column;
+  justify-content: flex-end;
   gap: 0.3mm;
 }
 
@@ -203,6 +204,7 @@
   flex-direction: column;
   justify-content: flex-end;
   align-items: flex-end;
+  gap: 0.9mm;
 }
 
 .card-meta-line {
@@ -449,19 +451,9 @@
   line-height: 1.26;
 }
 
-.official-card-qr-wrap {
-  position: absolute;
-  right: 0;
-  bottom: 0.2mm;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.35mm;
-}
-
 .official-card-qr-box {
-  width: 9.8mm;
-  height: 9.8mm;
+  width: 10.6mm;
+  height: 10.6mm;
   padding: 0.45mm;
   background: #ffffff;
   border: 0.45pt solid #94a3b8;
@@ -469,21 +461,13 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
 }
 
 .official-card-qr-box svg {
   width: 100%;
   height: 100%;
   display: block;
-}
-
-.official-card-qr-caption {
-  font-size: 7.4px;
-  font-weight: 700;
-  line-height: 1;
-  color: #1e293b;
-  letter-spacing: 0.01em;
-  white-space: nowrap;
 }
 
 .official-card-footnote {

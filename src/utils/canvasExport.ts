@@ -410,141 +410,6 @@ function drawFrontCardOnCanvas(
   card: VolunteerCard,
   settings: AppSettings,
   logoImg: HTMLImageElement | null,
-) {
-  const resolved = resolveCardWithSettings(card, settings);
-  const tpl = settings.template;
-  const f = tpl.cardFont;
-  const fs = tpl.fontScale || 1;
-  const topOffset = tpl.visualTheme === 'emerald-header' ? 14 : 0;
-
-  drawCardFrameAndTheme(ctx, fx, fy, cardW, cardH, settings, logoImg);
-
-  const logoPx = Math.round((tpl.logoSizeMm / 85) * cardW);
-
-  if (tpl.logoAlign === 'top-left') {
-    if (logoImg) {
-      ctx.drawImage(logoImg, fx + 44, fy + 26 + topOffset, logoPx, logoPx);
-    }
-    const tx = fx + 44 + logoPx + 20;
-    const tw = cardW - (44 + logoPx + 20 + 38);
-    ctx.fillStyle = '#000000';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    fitText(ctx, tpl.frontTitle1, 700, Math.round(30 * fs), tw, 17, f);
-    ctx.fillText(tpl.frontTitle1, tx, fy + 58 + topOffset);
-    fitText(ctx, tpl.frontTitle2, 700, Math.round(28 * fs), tw, 17, f);
-    ctx.fillText(tpl.frontTitle2, tx, fy + 98 + topOffset);
-
-    ctx.textAlign = 'center';
-    const subStart = fy + Math.max(logoPx + 58, 176) + topOffset;
-    fitText(ctx, tpl.frontProjectLine1, 700, Math.round(29 * fs), cardW - 68, 17, f);
-    ctx.fillText(tpl.frontProjectLine1, fx + cardW / 2, subStart);
-    fitText(ctx, tpl.frontProjectLine2, 700, Math.round(29 * fs), cardW - 68, 17, f);
-    ctx.fillText(tpl.frontProjectLine2, fx + cardW / 2, subStart + 38);
-  } else {
-    if (logoImg) {
-      ctx.drawImage(logoImg, fx + (cardW - logoPx) / 2, fy + 22 + topOffset, logoPx, logoPx);
-    }
-    ctx.fillStyle = '#000000';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const baseY = fy + 22 + topOffset + logoPx + 28;
-    const drawFrontLine = (text: string, dy: number, size: number) => {
-      fitText(ctx, text, 700, Math.round(size * fs), cardW - 68, 17, f);
-      ctx.fillText(text, fx + cardW / 2, baseY + dy);
-    };
-
-    drawFrontLine(tpl.frontTitle1, 0, 31);
-    drawFrontLine(tpl.frontTitle2, 39, 31);
-    drawFrontLine(tpl.frontProjectLine1, 78, 30);
-    drawFrontLine(tpl.frontProjectLine2, 117, 31);
-  }
-
-  // Bottom Meta Block (Fixed clean coordinates safely above card bottom y=650)
-  const leftMetaMaxW = 540;
-  ctx.fillStyle = '#000000';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  setFont(ctx, 400, Math.round(27 * fs), f);
-  ctx.fillText(tpl.labelCardNumber, fx + 44, fy + 480);
-  const numLabelW = ctx.measureText(tpl.labelCardNumber).width;
-  const numText = formatCardNumberDisplay(resolved.cardNumber, tpl.numeralStyle) || '..........';
-  fitText(ctx, numText, 700, Math.round(31 * fs), leftMetaMaxW - numLabelW - 20, 19, f);
-  const numX = fx + 44 + numLabelW + 14;
-  ctx.fillText(numText, numX, fy + 480);
-  if (tpl.showDottedGuides) {
-    const nw = Math.max(140, ctx.measureText(numText).width + 16);
-    ctx.strokeStyle = '#334155';
-    ctx.setLineDash([2, 3]);
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(numX - 4, fy + 496);
-    ctx.lineTo(numX + nw, fy + 496);
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
-
-  fitText(ctx, tpl.frontDepartment, 400, Math.round(27 * fs), leftMetaMaxW, 18, f);
-  ctx.fillText(tpl.frontDepartment, fx + 44, fy + 520);
-  const officeSub = card.issuingOffice || tpl.frontSubDepartment || resolved.issuingOffice;
-  fitText(ctx, officeSub, 400, Math.round(27 * fs), leftMetaMaxW, 18, f);
-  ctx.fillText(officeSub, fx + 44, fy + 558);
-
-  setFont(ctx, 400, Math.round(27 * fs), f);
-  ctx.fillText(tpl.labelIssueDate, fx + 44, fy + 600);
-  const issueLblW = ctx.measureText(tpl.labelIssueDate).width;
-  const issueVal =
-    formatShortThaiCardDate(resolved.issueDate, {
-      numeralStyle: tpl.numeralStyle,
-      withPeriod: tpl.shortMonthPeriod,
-    }) || '..........';
-  fitText(ctx, issueVal, 700, Math.round(31 * fs), 240, 19, f);
-  const issueX = fx + 44 + issueLblW + 14;
-  ctx.fillText(issueVal, issueX, fy + 600);
-  if (tpl.showDottedGuides) {
-    const iw = Math.max(130, ctx.measureText(issueVal).width + 14);
-    ctx.strokeStyle = '#334155';
-    ctx.setLineDash([2, 3]);
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(issueX - 4, fy + 616);
-    ctx.lineTo(issueX + iw, fy + 616);
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
-
-  ctx.textAlign = 'right';
-  const expText =
-    formatShortThaiCardDate(resolved.expiryDate, {
-      numeralStyle: tpl.numeralStyle,
-      withPeriod: tpl.shortMonthPeriod,
-    }) || '............';
-  fitText(ctx, expText, 700, Math.round(31 * fs), 220, 19, f);
-  ctx.fillText(expText, fx + cardW - 44, fy + 600);
-  const expValW = Math.max(130, ctx.measureText(expText).width + 12);
-  if (tpl.showDottedGuides) {
-    ctx.strokeStyle = '#334155';
-    ctx.setLineDash([2, 3]);
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(fx + cardW - 44 - expValW, fy + 616);
-    ctx.lineTo(fx + cardW - 40, fy + 616);
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
-  setFont(ctx, 400, Math.round(27 * fs), f);
-  ctx.fillText(tpl.labelExpiryDate, fx + cardW - 56 - expValW, fy + 600);
-}
-
-function drawBackCardOnCanvas(
-  ctx: CanvasRenderingContext2D,
-  bx: number,
-  by: number,
-  cardW: number,
-  cardH: number,
-  card: VolunteerCard,
-  settings: AppSettings,
-  logoImg: HTMLImageElement | null,
   photoImg: HTMLImageElement | null,
   issuerSigImg: HTMLImageElement | null,
   holderSigImg: HTMLImageElement | null,
@@ -555,11 +420,11 @@ function drawBackCardOnCanvas(
   const fs = tpl.fontScale || 1;
   const topOffset = tpl.visualTheme === 'emerald-header' ? 12 : 0;
 
-  drawCardFrameAndTheme(ctx, bx, by, cardW, cardH, settings, logoImg);
+  drawCardFrameAndTheme(ctx, fx, fy, cardW, cardH, settings, logoImg);
 
   // Photo box 24mm x 29mm => 283 x 342 px
-  const px = bx + 30;
-  const py = by + 34 + topOffset;
+  const px = fx + 30;
+  const py = fy + 34 + topOffset;
   const pw = 283;
   const ph = 342;
 
@@ -615,23 +480,23 @@ function drawBackCardOnCanvas(
   ctx.fillText(tpl.backHolderSignLabel, px + pw / 2, py + ph + 112);
 
   // Right info column
-  const rx = bx + 340;
+  const rx = fx + 340;
   const rw = cardW - 378;
   const rCenter = rx + rw / 2;
 
   fitText(ctx, tpl.backCitizenLabel, 700, Math.round(31 * fs), rw, 18, f);
-  ctx.fillText(tpl.backCitizenLabel, rCenter, by + 54 + topOffset);
+  ctx.fillText(tpl.backCitizenLabel, rCenter, fy + 54 + topOffset);
   const cidDisplay =
     formatDigitsByStyle(resolved.citizenId, tpl.numeralStyle) || '_ _ _ _ _ _ _ _ _ _ _ _ _';
   fitText(ctx, cidDisplay, 400, Math.round(32 * fs), rw - 20, 19, f);
-  ctx.fillText(cidDisplay, rCenter, by + 94 + topOffset);
+  ctx.fillText(cidDisplay, rCenter, fy + 94 + topOffset);
   if (tpl.showDottedGuides) {
     ctx.strokeStyle = '#334155';
     ctx.setLineDash([2, 3]);
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(rx + 20, by + 110 + topOffset);
-    ctx.lineTo(rx + rw - 20, by + 110 + topOffset);
+    ctx.moveTo(rx + 20, fy + 110 + topOffset);
+    ctx.lineTo(rx + rw - 20, fy + 110 + topOffset);
     ctx.stroke();
     ctx.setLineDash([]);
   }
@@ -639,7 +504,7 @@ function drawBackCardOnCanvas(
   const extraCount =
     (tpl.showHolderPositionOnBack ? 1 : 0) + (tpl.showDistrictOnBack ? 1 : 0);
   const rowStep = extraCount >= 2 ? 38 : extraCount === 1 ? 43 : 48;
-  const rowBaseY = by + (extraCount >= 2 ? 150 : 160) + topOffset;
+  const rowBaseY = fy + (extraCount >= 2 ? 150 : 160) + topOffset;
 
   ctx.textAlign = 'left';
   const drawRow = (label: string, value: string, rowY: number) => {
@@ -675,30 +540,28 @@ function drawBackCardOnCanvas(
     drawRow(tpl.backDistrictLabel, resolved.district || '', rowBaseY + rowIdx * rowStep);
   }
 
-  // Issuer block (cleanly shifted left & scaled when QR is present)
-  const qrSize = 126;
-  const qrReserve = tpl.showQrCode ? qrSize + 24 : 0;
-  const issuerCenter = rx + (rw - qrReserve) / 2;
-  const issuerMaxW = rw - qrReserve - 8;
+  // Full-width centered Issuer block on Front Card
+  const issuerCenter = rx + rw / 2;
+  const issuerMaxW = rw - 8;
   const sigScale = tpl.issuerSigScale ?? 1;
 
   if (issuerSigImg) {
-    const r = Math.min((tpl.showQrCode ? 215 : 260) / issuerSigImg.width, (74 * sigScale) / issuerSigImg.height);
+    const r = Math.min(260 / issuerSigImg.width, (74 * sigScale) / issuerSigImg.height);
     const iw = issuerSigImg.width * r;
     const ih = issuerSigImg.height * r;
-    ctx.drawImage(issuerSigImg, issuerCenter - iw / 2, by + 448 - ih, iw, ih);
+    ctx.drawImage(issuerSigImg, issuerCenter - iw / 2, fy + 448 - ih, iw, ih);
   }
 
   ctx.textAlign = 'center';
-  const nameLineHalfW = tpl.showQrCode ? 102 : 125;
+  const nameLineHalfW = 125;
   if (resolved.issuerName) {
     const issuerNameParen = `(${resolved.issuerName})`;
     fitText(ctx, issuerNameParen, 400, Math.round(28 * fs), issuerMaxW, 18, f);
-    ctx.fillText(issuerNameParen, issuerCenter, by + 478);
+    ctx.fillText(issuerNameParen, issuerCenter, fy + 478);
   } else {
     setFont(ctx, 400, Math.round(28 * fs), f);
-    ctx.fillText('(', issuerCenter - nameLineHalfW - 8, by + 478);
-    ctx.fillText(')', issuerCenter + nameLineHalfW + 8, by + 478);
+    ctx.fillText('(', issuerCenter - nameLineHalfW - 8, fy + 478);
+    ctx.fillText(')', issuerCenter + nameLineHalfW + 8, fy + 478);
   }
 
   if (tpl.showDottedGuides) {
@@ -706,26 +569,146 @@ function drawBackCardOnCanvas(
     ctx.setLineDash([2, 3]);
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(issuerCenter - nameLineHalfW, by + 493);
-    ctx.lineTo(issuerCenter + nameLineHalfW, by + 493);
+    ctx.moveTo(issuerCenter - nameLineHalfW, fy + 493);
+    ctx.lineTo(issuerCenter + nameLineHalfW, fy + 493);
     ctx.stroke();
     ctx.setLineDash([]);
   }
 
   const issuerPosLine = `${tpl.backIssuerPosPrefix} ${resolved.issuerPosition}`.trim();
   fitText(ctx, issuerPosLine, 400, Math.round(27 * fs), issuerMaxW, 17, f);
-  ctx.fillText(issuerPosLine, issuerCenter, by + 520);
+  ctx.fillText(issuerPosLine, issuerCenter, fy + 520);
 
   setFont(ctx, 400, Math.round(27 * fs), f);
-  ctx.fillText(tpl.backIssuerRoleLabel, issuerCenter, by + 558);
+  ctx.fillText(tpl.backIssuerRoleLabel, issuerCenter, fy + 558);
 
-  // Scannable QR Verification Code cleanly at bottom-right above card number & footnote
+  // Footnote safely at bottom
+  ctx.fillStyle = '#000000';
+  ctx.textAlign = 'center';
+  fitText(ctx, tpl.backFootnote, 400, 20, cardW - 32, 14, f);
+  ctx.fillText(tpl.backFootnote, fx + cardW / 2, fy + cardH - 22);
+}
+
+function drawBackCardOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  bx: number,
+  by: number,
+  cardW: number,
+  cardH: number,
+  card: VolunteerCard,
+  settings: AppSettings,
+  logoImg: HTMLImageElement | null,
+) {
+  const resolved = resolveCardWithSettings(card, settings);
+  const tpl = settings.template;
+  const f = tpl.cardFont;
+  const fs = tpl.fontScale || 1;
+  const topOffset = tpl.visualTheme === 'emerald-header' ? 14 : 0;
+
+  drawCardFrameAndTheme(ctx, bx, by, cardW, cardH, settings, logoImg);
+
+  const logoPx = Math.round((tpl.logoSizeMm / 85) * cardW);
+
+  if (tpl.logoAlign === 'top-left') {
+    if (logoImg) {
+      ctx.drawImage(logoImg, bx + 44, by + 26 + topOffset, logoPx, logoPx);
+    }
+    const tx = bx + 44 + logoPx + 20;
+    const tw = cardW - (44 + logoPx + 20 + 38);
+    ctx.fillStyle = '#000000';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    fitText(ctx, tpl.frontTitle1, 700, Math.round(30 * fs), tw, 17, f);
+    ctx.fillText(tpl.frontTitle1, tx, by + 58 + topOffset);
+    fitText(ctx, tpl.frontTitle2, 700, Math.round(28 * fs), tw, 17, f);
+    ctx.fillText(tpl.frontTitle2, tx, by + 98 + topOffset);
+
+    ctx.textAlign = 'center';
+    const subStart = by + Math.max(logoPx + 58, 176) + topOffset;
+    fitText(ctx, tpl.frontProjectLine1, 700, Math.round(29 * fs), cardW - 68, 17, f);
+    ctx.fillText(tpl.frontProjectLine1, bx + cardW / 2, subStart);
+    fitText(ctx, tpl.frontProjectLine2, 700, Math.round(29 * fs), cardW - 68, 17, f);
+    ctx.fillText(tpl.frontProjectLine2, bx + cardW / 2, subStart + 38);
+  } else {
+    if (logoImg) {
+      ctx.drawImage(logoImg, bx + (cardW - logoPx) / 2, by + 22 + topOffset, logoPx, logoPx);
+    }
+    ctx.fillStyle = '#000000';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    const baseY = by + 22 + topOffset + logoPx + 28;
+    const drawBackLine = (text: string, dy: number, size: number) => {
+      fitText(ctx, text, 700, Math.round(size * fs), cardW - 68, 17, f);
+      ctx.fillText(text, bx + cardW / 2, baseY + dy);
+    };
+
+    drawBackLine(tpl.frontTitle1, 0, 31);
+    drawBackLine(tpl.frontTitle2, 39, 31);
+    drawBackLine(tpl.frontProjectLine1, 78, 30);
+    drawBackLine(tpl.frontProjectLine2, 117, 31);
+  }
+
+  // Bottom Meta Block (Fixed clean coordinates safely above card bottom y=650)
+  const leftMetaMaxW = 540;
+  ctx.fillStyle = '#000000';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  setFont(ctx, 400, Math.round(27 * fs), f);
+  ctx.fillText(tpl.labelCardNumber, bx + 44, by + 480);
+  const numLabelW = ctx.measureText(tpl.labelCardNumber).width;
+  const numText = formatCardNumberDisplay(resolved.cardNumber, tpl.numeralStyle) || '..........';
+  fitText(ctx, numText, 700, Math.round(31 * fs), leftMetaMaxW - numLabelW - 20, 19, f);
+  const numX = bx + 44 + numLabelW + 14;
+  ctx.fillText(numText, numX, by + 480);
+  if (tpl.showDottedGuides) {
+    const nw = Math.max(140, ctx.measureText(numText).width + 16);
+    ctx.strokeStyle = '#334155';
+    ctx.setLineDash([2, 3]);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(numX - 4, by + 496);
+    ctx.lineTo(numX + nw, by + 496);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  fitText(ctx, tpl.frontDepartment, 400, Math.round(27 * fs), leftMetaMaxW, 18, f);
+  ctx.fillText(tpl.frontDepartment, bx + 44, by + 520);
+  const officeSub = card.issuingOffice || tpl.frontSubDepartment || resolved.issuingOffice;
+  fitText(ctx, officeSub, 400, Math.round(27 * fs), leftMetaMaxW, 18, f);
+  ctx.fillText(officeSub, bx + 44, by + 558);
+
+  setFont(ctx, 400, Math.round(27 * fs), f);
+  ctx.fillText(tpl.labelIssueDate, bx + 44, by + 600);
+  const issueLblW = ctx.measureText(tpl.labelIssueDate).width;
+  const issueVal =
+    formatShortThaiCardDate(resolved.issueDate, {
+      numeralStyle: tpl.numeralStyle,
+      withPeriod: tpl.shortMonthPeriod,
+    }) || '..........';
+  fitText(ctx, issueVal, 700, Math.round(31 * fs), 240, 19, f);
+  const issueX = bx + 44 + issueLblW + 14;
+  ctx.fillText(issueVal, issueX, by + 600);
+  if (tpl.showDottedGuides) {
+    const iw = Math.max(130, ctx.measureText(issueVal).width + 14);
+    ctx.strokeStyle = '#334155';
+    ctx.setLineDash([2, 3]);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(issueX - 4, by + 616);
+    ctx.lineTo(issueX + iw, by + 616);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // QR Verification Code on Back Card right above "บัตรหมดอายุ"
   if (tpl.showQrCode) {
     const qrPayload = buildCardVerificationQrText(resolved, tpl.qrContentMode || 'official');
     const qr = QRCode.create(qrPayload, { errorCorrectionLevel: 'M' });
-    const drawQrSize = 114;
-    const qx = bx + cardW - 40 - drawQrSize;
-    const qy = by + cardH - 80 - drawQrSize;
+    const drawQrSize = 122;
+    const qx = bx + cardW - 44 - drawQrSize;
+    const qy = by + 572 - drawQrSize;
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(qx, qy, drawQrSize, drawQrSize);
     ctx.strokeStyle = '#94a3b8';
@@ -748,22 +731,30 @@ function drawBackCardOnCanvas(
         }
       }
     }
-
-    if (resolved.cardNumber) {
-      const cap = formatCardNumberDisplay(resolved.cardNumber, tpl.numeralStyle);
-      ctx.fillStyle = '#1e293b';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'top';
-      fitText(ctx, cap, 700, 19, drawQrSize + 18, 12, f);
-      ctx.fillText(cap, qx + drawQrSize / 2, qy + drawQrSize + 5);
-    }
   }
 
-  // Footnote safely at y = 626
   ctx.fillStyle = '#000000';
-  ctx.textAlign = 'center';
-  fitText(ctx, tpl.backFootnote, 400, 20, cardW - 32, 14, f);
-  ctx.fillText(tpl.backFootnote, bx + cardW / 2, by + cardH - 22);
+  ctx.textAlign = 'right';
+  const expText =
+    formatShortThaiCardDate(resolved.expiryDate, {
+      numeralStyle: tpl.numeralStyle,
+      withPeriod: tpl.shortMonthPeriod,
+    }) || '............';
+  fitText(ctx, expText, 700, Math.round(31 * fs), 220, 19, f);
+  ctx.fillText(expText, bx + cardW - 44, by + 600);
+  const expValW = Math.max(130, ctx.measureText(expText).width + 12);
+  if (tpl.showDottedGuides) {
+    ctx.strokeStyle = '#334155';
+    ctx.setLineDash([2, 3]);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(bx + cardW - 44 - expValW, by + 616);
+    ctx.lineTo(bx + cardW - 40, by + 616);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  setFont(ctx, 400, Math.round(27 * fs), f);
+  ctx.fillText(tpl.labelExpiryDate, bx + cardW - 56 - expValW, by + 600);
 }
 
 async function loadCardAssets(card: VolunteerCard, settings: AppSettings) {
@@ -825,10 +816,9 @@ export async function renderCardPairPngBlob(
   ctx.fillStyle = '#e5ebe7';
   ctx.fillRect(0, 0, totalW, totalH);
 
-  drawFrontCardOnCanvas(ctx, pad, pad, cardW, cardH, card, settings, logoImg);
-  drawBackCardOnCanvas(
+  drawFrontCardOnCanvas(
     ctx,
-    pad + cardW + gap,
+    pad,
     pad,
     cardW,
     cardH,
@@ -838,6 +828,16 @@ export async function renderCardPairPngBlob(
     photoImg,
     issuerSigImg,
     holderSigImg,
+  );
+  drawBackCardOnCanvas(
+    ctx,
+    pad + cardW + gap,
+    pad,
+    cardW,
+    cardH,
+    card,
+    settings,
+    logoImg,
   );
 
   return new Promise((resolve, reject) => {
@@ -865,9 +865,7 @@ export async function renderCardSingleSidePngBlob(
   if (!ctx) throw new Error('Canvas unavailable');
 
   if (side === 'front') {
-    drawFrontCardOnCanvas(ctx, 0, 0, cardW, cardH, card, settings, logoImg);
-  } else {
-    drawBackCardOnCanvas(
+    drawFrontCardOnCanvas(
       ctx,
       0,
       0,
@@ -880,6 +878,8 @@ export async function renderCardSingleSidePngBlob(
       issuerSigImg,
       holderSigImg,
     );
+  } else {
+    drawBackCardOnCanvas(ctx, 0, 0, cardW, cardH, card, settings, logoImg);
   }
 
   return new Promise((resolve, reject) => {
