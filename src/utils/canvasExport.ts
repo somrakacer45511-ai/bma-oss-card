@@ -246,42 +246,42 @@ export async function renderCertificatePngBlob(
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
   fitText(ctx, dateText, 400, Math.round(25 * cfs), 620, 17, f);
-  ctx.fillText(dateText, width - 190, 558);
+  ctx.fillText(dateText, width - 186, 550);
 
   const signX = width - 315;
   if (sigImg) {
-    const ratio = Math.min(150 / sigImg.width, 50 / sigImg.height);
+    const ratio = Math.min(160 / sigImg.width, 52 / sigImg.height);
     const sw = sigImg.width * ratio;
     const sh = sigImg.height * ratio;
-    ctx.drawImage(sigImg, signX - sw / 2, 578 - sh / 2, sw, sh);
+    ctx.drawImage(sigImg, signX - sw / 2, 618 - sh / 2, sw, sh);
   }
 
   ctx.textAlign = 'center';
   setFont(ctx, 400, 22, f);
-  ctx.fillText('................................................', signX, 608);
+  ctx.fillText('................................................', signX, 648);
 
   const lineWidth = 320;
   ctx.save();
   if (resolved.issuerName) {
     fitText(ctx, resolved.issuerName, 400, Math.round(23.5 * cfs), lineWidth - 36, 16, f);
-    ctx.fillText(resolved.issuerName, signX, 639);
+    ctx.fillText(resolved.issuerName, signX, 682);
   }
   ctx.strokeStyle = '#1a1a1a';
   ctx.lineWidth = 1.4;
   ctx.setLineDash([2, 3]);
   ctx.beginPath();
-  ctx.moveTo(signX - lineWidth / 2 + 12, 650);
-  ctx.lineTo(signX + lineWidth / 2 - 12, 650);
+  ctx.moveTo(signX - lineWidth / 2 + 12, 693);
+  ctx.lineTo(signX + lineWidth / 2 - 12, 693);
   ctx.stroke();
   ctx.setLineDash([]);
   setFont(ctx, 400, Math.round(23.5 * cfs), f);
-  ctx.fillText('(', signX - lineWidth / 2, 640);
-  ctx.fillText(')', signX + lineWidth / 2, 640);
+  ctx.fillText('(', signX - lineWidth / 2, 683);
+  ctx.fillText(')', signX + lineWidth / 2, 683);
   ctx.restore();
 
   ctx.textAlign = 'center';
   fitText(ctx, resolved.issuerPosition, 700, Math.round(23.5 * cfs), 520, 16, f);
-  ctx.fillText(resolved.issuerPosition, signX, 676);
+  ctx.fillText(resolved.issuerPosition, signX, 718);
 
   ctx.textAlign = 'left';
   ctx.fillStyle = '#334155';
@@ -1019,7 +1019,7 @@ export function printCertificatesWindow(
         <div class="cert-date">มอบไว้ ณ วันที่ ${escapeHtml(formatFullThaiCertDate(card.issueDate, tpl.numeralStyle))}</div>
         <div class="cert-sig-wrap">
           <div class="cert-sig-block">
-            ${sigHtml}
+            <div class="cert-sig-pad">${sigHtml}</div>
             <div class="cert-sig-dots">............................................................</div>
             <div class="cert-sig-name">
               <span>(</span><span class="cert-sig-name-line">${escapeHtml(card.issuerName)}</span><span>)</span>
@@ -1162,14 +1162,15 @@ export function printCertificatesWindow(
   .cert-trained { font-size: ${Math.round(24 * cfs * 10) / 10}pt; line-height: 1.28; margin-top: 1mm; position: relative; z-index: 4; }
   .cert-course { font-size: ${Math.round(24 * cfs * 10) / 10}pt; font-weight: 700; text-align: center; line-height: 1.28; margin-top: 0.6mm; position: relative; z-index: 4; }
   .cert-wish { font-size: ${Math.round(21.5 * cfs * 10) / 10}pt; text-align: center; line-height: 1.28; margin-top: 0.5mm; position: relative; z-index: 4; }
-  .cert-date { width: 100%; text-align: right; font-size: ${Math.round(23.5 * cfs * 10) / 10}pt; line-height: 1.26; padding-right: 36mm; margin-top: 1.2mm; position: relative; z-index: 4; }
-  .cert-sig-wrap { width: 100%; display: flex; justify-content: flex-end; padding-right: 15mm; margin-top: 0.4mm; position: relative; z-index: 4; }
-  .cert-sig-block { text-align: center; min-width: 76mm; position: relative; }
-  .cert-sig-img { max-height: 13mm; max-width: 45mm; object-fit: contain; display: block; margin: 0 auto -3mm; }
+  .cert-date { width: 100%; text-align: right; font-size: ${Math.round(23.5 * cfs * 10) / 10}pt; line-height: 1.26; padding-right: 34mm; margin-top: 2mm; position: relative; z-index: 4; }
+  .cert-sig-wrap { width: 100%; display: flex; justify-content: flex-end; padding-right: 15mm; margin-top: auto; margin-bottom: 0.5mm; padding-top: 1.5mm; position: relative; z-index: 4; }
+  .cert-sig-block { text-align: center; min-width: 82mm; position: relative; }
+  .cert-sig-pad { height: 13mm; display: flex; align-items: flex-end; justify-content: center; }
+  .cert-sig-img { max-height: 12.2mm; max-width: 46mm; object-fit: contain; display: block; margin: 0 auto -2mm; }
   .cert-sig-dots { font-size: 21pt; letter-spacing: 2px; line-height: 1.05; }
   .cert-sig-name { display: flex; align-items: flex-end; justify-content: center; font-size: ${Math.round(21.5 * cfs * 10) / 10}pt; line-height: 1.24; margin-top: 0.4mm; }
   .cert-sig-name-line { display: inline-block; min-width: 64mm; border-bottom: 1px dotted #1a1a1a; padding: 0 2mm; line-height: 1.24; }
-  .cert-sig-pos { font-size: ${Math.round(22 * cfs * 10) / 10}pt; font-weight: 700; line-height: 1.26; margin-top: 0.4mm; }
+  .cert-sig-pos { font-size: ${Math.round(22 * cfs * 10) / 10}pt; font-weight: 700; line-height: 1.26; margin-top: 0.5mm; }
   .cert-note { position: absolute; bottom: 9.6mm; left: 25mm; max-width: 117mm; text-align: left; font-size: 11pt; line-height: 1.25; color: #334155; z-index: 4; }
   .cert-card-no { position: absolute; top: 9.8mm; right: 25mm; text-align: right; font-size: 12pt; font-weight: 700; line-height: 1.25; color: ${frameColor.inner}; z-index: 4; }
 </style>

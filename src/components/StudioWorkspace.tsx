@@ -137,6 +137,8 @@ export function StudioWorkspace({
   const [sideFocus, setSideFocus] = useState<CardSideFocus>('both');
   const [previewZoom, setPreviewZoom] = useState(1);
   const [realSizeMode, setRealSizeMode] = useState(false);
+  const [certZoom, setCertZoom] = useState(1);
+  const [showCertSignGuide, setShowCertSignGuide] = useState(false);
   const [auditExpanded, setAuditExpanded] = useState(false);
   const [positionDropdownOpen, setPositionDropdownOpen] = useState(false);
   const [showExtraFields, setShowExtraFields] = useState(false);
@@ -455,7 +457,10 @@ export function StudioWorkspace({
                 <span>{readinessPercent === 100 ? 'พร้อมพิมพ์บัตร & ใบรับรอง ✓' : `เหลืออีก ${5 - readinessStepsCompleted} รายการ`}</span>
               </div>
               <div className="readiness-progress-track">
-                <div className="readiness-progress-fill" style={{ width: `${readinessPercent}%` }} />
+                <div
+                  className={`readiness-progress-fill ${readinessPercent === 100 ? 'is-complete' : ''}`}
+                  style={{ width: `${readinessPercent}%` }}
+                />
               </div>
             </div>
 
@@ -1271,21 +1276,99 @@ export function StudioWorkspace({
           </div>
         )}
 
-        <div className="preview-canvas-stage">
+        {previewMode === 'certificate' && (
+          <div className="preview-subtoolbar preview-subtoolbar-cert">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className={`btn btn-xs ${showCertSignGuide ? 'btn-primary' : 'btn-soft'}`}
+                onClick={() => setShowCertSignGuide((prev) => !prev)}
+                aria-pressed={showCertSignGuide}
+                title="แสดงกรอบพื้นที่เซ็นชื่อมุมขวามือบนหน้าจอสำหรับตรวจระยะก่อนพิมพ์ (ไม่แสดงตอนพิมพ์จริง)"
+              >
+                <PenTool size={12} /> {showCertSignGuide ? 'ซ่อนกรอบเซ็นชื่อ' : 'กรอบเซ็นชื่อ'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-soft btn-xs"
+                onClick={onOpenIssuerSignature}
+              >
+                <PenTool size={12} /> ลายเซ็นผู้ออกบัตร
+              </button>
+              <button
+                type="button"
+                className="btn btn-soft btn-xs"
+                onClick={onOpenDesigner}
+              >
+                <Palette size={12} /> แต่งใบรับรอง
+              </button>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span className="zoom-inline-label">ขยาย {Math.round(certZoom * 100)}%</span>
+              <input
+                type="range"
+                min={75}
+                max={125}
+                step={5}
+                value={Math.round(certZoom * 100)}
+                onChange={(e) => setCertZoom(Number(e.target.value) / 100)}
+                className="range-slider"
+                style={{ width: 92 }}
+                aria-label="ซูมพรีวิวใบรับรอง A4"
+              />
+              {certZoom !== 1 && (
+                <button
+                  type="button"
+                  className="btn btn-soft btn-xs"
+                  onClick={() => setCertZoom(1)}
+                  title="รีเซ็ตขนาด 100%"
+                >
+                  <RotateCcw size={11} />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div className={`preview-canvas-stage ${previewMode === 'certificate' && certZoom > 1 ? 'is-zoomed-stage' : ''}`}>
           {previewMode === 'card' && (
             <>
               <div
                 className="card-pair-stage"
                 style={{ transform: `scale(${realSizeMode ? 1 : previewZoom})` }}
               >
-                <div className={`card-stage-item ${sideFocus === 'back' ? 'dimmed' : ''}`}>
+                <div
+                  className={`card-stage-item is-interactive ${sideFocus === 'front' ? 'is-focused' : ''} ${sideFocus === 'back' ? 'dimmed' : ''}`}
+                  onClick={() => setSideFocus((prev) => (prev === 'front' ? 'both' : 'front'))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSideFocus((prev) => (prev === 'front' ? 'both' : 'front'));
+                    }
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  title={sideFocus === 'front' ? 'คลิกเพื่อแสดงทั้ง 2 ด้าน' : 'คลิกเพื่อโฟกัสเฉพาะด้านหน้า'}
+                >
                   <span className="card-stage-caption">ด้านหน้า (Front · 8.5 × 5.5 ซม.)</span>
                   <div className="card-shadow-frame">
                     <OfficialCardFront card={effectivePreviewCard} settings={settings} />
                   </div>
                 </div>
 
-                <div className={`card-stage-item ${sideFocus === 'front' ? 'dimmed' : ''}`}>
+                <div
+                  className={`card-stage-item is-interactive ${sideFocus === 'back' ? 'is-focused' : ''} ${sideFocus === 'front' ? 'dimmed' : ''}`}
+                  onClick={() => setSideFocus((prev) => (prev === 'back' ? 'both' : 'back'))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSideFocus((prev) => (prev === 'back' ? 'both' : 'back'));
+                    }
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  title={sideFocus === 'back' ? 'คลิกเพื่อแสดงทั้ง 2 ด้าน' : 'คลิกเพื่อโฟกัสเฉพาะด้านหลัง'}
+                >
                   <span className="card-stage-caption">ด้านหลัง (Back · 8.5 × 5.5 ซม.)</span>
                   <div className="card-shadow-frame">
                     <OfficialCardBack card={effectivePreviewCard} settings={settings} />
@@ -1319,7 +1402,16 @@ export function StudioWorkspace({
           )}
 
           {previewMode === 'certificate' && (
-            <div style={{ width: '100%', maxWidth: 760 }}>
+            <div
+              className={`cert-sign-guide-host ${showCertSignGuide ? 'show-sign-guide' : ''}`}
+              style={{
+                width: `${Math.round(certZoom * 100)}%`,
+                maxWidth: certZoom > 1 ? 'none' : Math.round(760 * certZoom),
+                margin: certZoom <= 1 ? '0 auto' : undefined,
+                flexShrink: 0,
+                transition: 'width 0.2s cubic-bezier(0.22, 1, 0.36, 1)',
+              }}
+            >
               <OfficialCertificatePreview card={effectivePreviewCard} settings={settings} />
             </div>
           )}

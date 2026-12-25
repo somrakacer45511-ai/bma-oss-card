@@ -515,9 +515,11 @@ export function OfficialCertificatePreview({
         </div>
 
         <div className="cert-sign-area">
-          {settings.calibration.showSignatureOnCert && resolved.issuerSignature && (
-            <img className="cert-sign-image" src={resolved.issuerSignature} alt="ลายเซ็นผู้ออกบัตร" />
-          )}
+          <div className="cert-sign-pad">
+            {settings.calibration.showSignatureOnCert && resolved.issuerSignature && (
+              <img className="cert-sign-image" src={resolved.issuerSignature} alt="ลายเซ็นผู้ออกบัตร" />
+            )}
+          </div>
           <div className="cert-sign-dots">................................................</div>
           <div className="cert-sign-issuer">
             <span>(</span>
