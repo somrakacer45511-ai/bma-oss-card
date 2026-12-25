@@ -7,6 +7,8 @@ import {
 } from '../data/seedCards';
 import type {
   AppSettings,
+  RememberedDefaults,
+  SavedFormDraft,
   SavedTemplateProfile,
   StorageStats,
   VolunteerCard,
@@ -20,6 +22,10 @@ const STORE_META = 'meta';
 
 const SETTINGS_KEY = 'bma-oss-settings-v1';
 const SAVED_PROFILES_KEY = 'bma-oss-saved-profiles-v1';
+const ACTIVE_PROFILE_ID_KEY = 'bma-oss-active-profile-id-v1';
+const WORKING_DRAFT_KEY = 'bma-oss-working-draft-v1';
+const DRAFT_VAULT_KEY = 'bma-oss-draft-vault-v1';
+const REMEMBERED_DEFAULTS_KEY = 'bma-oss-remembered-defaults-v1';
 const INITIALIZED_KEY = 'bma-oss-initialized-v1';
 const LOCAL_MIRROR_KEY = 'bma-oss-cards-mirror-v1';
 
@@ -203,6 +209,15 @@ export function loadSavedTemplateProfiles(): SavedTemplateProfile[] {
           ...DEFAULT_TEMPLATE_CONFIG,
           ...(item.template || {}),
         },
+        designBundle: item.designBundle
+          ? {
+              ...item.designBundle,
+              calibration: {
+                ...DEFAULT_SETTINGS.calibration,
+                ...(item.designBundle.calibration || {}),
+              },
+            }
+          : undefined,
       }));
   } catch {
     return [];
@@ -212,6 +227,107 @@ export function loadSavedTemplateProfiles(): SavedTemplateProfile[] {
 export function saveSavedTemplateProfiles(profiles: SavedTemplateProfile[]): boolean {
   try {
     localStorage.setItem(SAVED_PROFILES_KEY, JSON.stringify(profiles));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadActiveProfileId(): string | null {
+  try {
+    const val = localStorage.getItem(ACTIVE_PROFILE_ID_KEY);
+    return val ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveActiveProfileId(id: string | null): void {
+  try {
+    if (id) {
+      localStorage.setItem(ACTIVE_PROFILE_ID_KEY, id);
+    } else {
+      localStorage.removeItem(ACTIVE_PROFILE_ID_KEY);
+    }
+  } catch {
+    // ignore storage failure
+  }
+}
+
+export function loadWorkingDraft(): VolunteerCard | null {
+  try {
+    const raw = localStorage.getItem(WORKING_DRAFT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    return normalizeCardRecord(parsed as Partial<VolunteerCard> & Record<string, unknown>);
+  } catch {
+    return null;
+  }
+}
+
+export function saveWorkingDraft(card: VolunteerCard | null): void {
+  try {
+    if (card) {
+      localStorage.setItem(WORKING_DRAFT_KEY, JSON.stringify(card));
+    } else {
+      localStorage.removeItem(WORKING_DRAFT_KEY);
+    }
+  } catch {
+    // ignore storage failure (e.g., quota)
+  }
+}
+
+export function loadDraftVault(): SavedFormDraft[] {
+  try {
+    const raw = localStorage.getItem(DRAFT_VAULT_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is SavedFormDraft => Boolean(item && typeof item === 'object' && item.id && item.card))
+      .map((item) => ({
+        id: String(item.id),
+        title: String(item.title || item.card.fullName || 'แบบร่างไม่มีชื่อ'),
+        savedAt: String(item.savedAt || new Date().toISOString()),
+        card: normalizeCardRecord(item.card as Partial<VolunteerCard> & Record<string, unknown>),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export function saveDraftVault(drafts: SavedFormDraft[]): boolean {
+  try {
+    localStorage.setItem(DRAFT_VAULT_KEY, JSON.stringify(drafts));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadRememberedDefaults(): RememberedDefaults {
+  try {
+    const raw = localStorage.getItem(REMEMBERED_DEFAULTS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return {};
+    return {
+      affiliation: typeof parsed.affiliation === 'string' ? parsed.affiliation : undefined,
+      position: typeof parsed.position === 'string' ? parsed.position : undefined,
+      district: typeof parsed.district === 'string' ? parsed.district : undefined,
+      issuingOffice: typeof parsed.issuingOffice === 'string' ? parsed.issuingOffice : undefined,
+      issuerName: typeof parsed.issuerName === 'string' ? parsed.issuerName : undefined,
+      issuerPosition: typeof parsed.issuerPosition === 'string' ? parsed.issuerPosition : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
+export function saveRememberedDefaults(defaults: RememberedDefaults): boolean {
+  try {
+    localStorage.setItem(REMEMBERED_DEFAULTS_KEY, JSON.stringify(defaults));
     return true;
   } catch {
     return false;

@@ -1,6 +1,7 @@
 import {
   Award,
   BookmarkPlus,
+  Copy,
   CreditCard,
   Download,
   Lock,
@@ -8,12 +9,15 @@ import {
   Printer,
   QrCode,
   RotateCcw,
+  Save,
   Shield,
   Sparkles,
+  Undo2,
+  Upload,
   Wand2,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ACCENT_COLOR_TOKENS,
   CARD_STYLE_PRESETS,
@@ -46,12 +50,22 @@ interface CardDesignerWorkspaceProps {
   allCards: VolunteerCard[];
   settings: AppSettings;
   savedProfiles: SavedTemplateProfile[];
+  activeProfileId: string | null;
+  hasUnsavedDesignChanges: boolean;
+  lastDesignSavedAt: string | null;
+  canUndoDesign: boolean;
   onSelectPreviewCard: (card: VolunteerCard) => void;
   onUpdateTemplate: (next: CardTemplateConfig) => void;
   onApplyPreset: (preset: CardStylePreset) => void;
-  onSaveProfile: (name: string) => void;
+  onSaveProfile: (name: string, includesFullSetup?: boolean) => void;
+  onUpdateProfile: (profileId: string, includesFullSetup: boolean) => void;
+  onDuplicateProfile: (profile: SavedTemplateProfile) => void;
   onLoadProfile: (profile: SavedTemplateProfile) => void;
   onDeleteProfile: (id: string) => void;
+  onSaveAllDesign: (targetProfileName?: string, includesFullSetup?: boolean) => void;
+  onUndoDesign: () => void;
+  onExportDesignProfile: (profile: SavedTemplateProfile) => void;
+  onImportDesignProfile: (file: File) => void;
   onAutoFixTemplate?: () => void;
   onResetTemplate: () => void;
   onPrintSingleCard: (card: VolunteerCard) => void;
@@ -73,17 +87,36 @@ const CERT_STYLE_OPTIONS: Array<{
   { id: 'minimal-gold', name: 'กรอบพิธีการเรียบหรู', desc: 'เส้นคู่เรียบคมสำหรับพิมพ์ขาวดำ/สี' },
 ];
 
+function formatShortTime(iso: string | null): string {
+  if (!iso) return 'อัตโนมัติในเครื่อง';
+  try {
+    return new Date(iso).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return 'บันทึกแล้ว';
+  }
+}
+
 export function CardDesignerWorkspace({
   previewCard,
   allCards,
   settings,
   savedProfiles,
+  activeProfileId,
+  hasUnsavedDesignChanges,
+  lastDesignSavedAt,
+  canUndoDesign,
   onSelectPreviewCard,
   onUpdateTemplate,
   onApplyPreset,
   onSaveProfile,
+  onUpdateProfile,
+  onDuplicateProfile,
   onLoadProfile,
   onDeleteProfile,
+  onSaveAllDesign,
+  onUndoDesign,
+  onExportDesignProfile,
+  onImportDesignProfile,
   onAutoFixTemplate,
   onResetTemplate,
   onPrintSingleCard,
@@ -94,7 +127,10 @@ export function CardDesignerWorkspace({
   const [section, setSection] = useState<DesignerSection>('front');
   const [profileName, setProfileName] = useState('');
   const [previewOverride, setPreviewOverride] = useState<'auto' | 'card' | 'certificate'>('auto');
+  const [includesFullSetup, setIncludesFullSetup] = useState(true);
+  const importFileRef = useRef<HTMLInputElement>(null);
   const tpl = settings.template;
+  const activeProfile = savedProfiles.find((p) => p.id === activeProfileId) || null;
 
   function patch<K extends keyof CardTemplateConfig>(key: K, value: CardTemplateConfig[K]) {
     onUpdateTemplate({ ...tpl, [key]: value });
@@ -104,8 +140,29 @@ export function CardDesignerWorkspace({
     e.preventDefault();
     const clean = profileName.trim();
     if (!clean) return;
-    onSaveProfile(clean);
+    onSaveProfile(clean, includesFullSetup);
     setProfileName('');
+  }
+
+  function buildCurrentAdHocProfile(): SavedTemplateProfile {
+    return {
+      id: activeProfile?.id || crypto.randomUUID(),
+      name: activeProfile?.name || profileName.trim() || 'ชุดออกแบบหน้า-หลังบัตร อสส.',
+      createdAt: activeProfile?.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      includesFullSetup,
+      template: tpl,
+      designBundle: includesFullSetup
+        ? {
+            logoSrc: settings.logoSrc,
+            issuerName: settings.issuerName,
+            issuerPosition: settings.issuerPosition,
+            issuingOffice: settings.issuingOffice,
+            issuerSignature: settings.issuerSignature,
+            calibration: settings.calibration,
+          }
+        : undefined,
+    };
   }
 
   return (
@@ -114,12 +171,26 @@ export function CardDesignerWorkspace({
       <section className="panel-card" aria-label="เครื่องมือออกแบบและแก้ไขรายละเอียดบัตร">
         <div className="panel-header">
           <div>
-            <h2 className="panel-title">ออกแบบรายละเอียดบัตร & ใบรับรอง</h2>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <h2 className="panel-title">ออกแบบหน้า–หลังบัตร & ใบรับรอง</h2>
+              <span className={hasUnsavedDesignChanges ? 'designer-unsaved-dot' : 'designer-saved-dot'}>
+                {hasUnsavedDesignChanges ? 'มีการแก้ไขใหม่' : `บันทึกล่าสุด ${formatShortTime(lastDesignSavedAt)}`}
+              </span>
+            </div>
             <p className="panel-subtitle">
-              ปรับแต่งลายไทย ธีมสี หรือข้อความได้อิสระโดยยังคงขนาดพิมพ์มาตรฐาน กทม. (8.5×5.5 ซม. / A4)
+              แยกหมวดเครื่องมือชัดเจน พร้อมปุ่มบันทึกทุกการออกแบบ ตราผู้ออกบัตร และระยะพิมพ์ครบในคลิกเดียว
             </p>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={!canUndoDesign}
+              onClick={onUndoDesign}
+              title="ย้อนกลับการออกแบบล่าสุด (Undo สูงสุด 25 ขั้น)"
+            >
+              <Undo2 size={13} /> ย้อนกลับ
+            </button>
             {onAutoFixTemplate && (
               <button
                 type="button"
@@ -141,7 +212,7 @@ export function CardDesignerWorkspace({
           </div>
         </div>
 
-        {/* 1-Click Official Presets + Custom Saved Profiles */}
+        {/* 1-Click Official Presets + Comprehensive Saved Profiles */}
         <div
           style={{
             padding: '10px 18px',
@@ -181,15 +252,50 @@ export function CardDesignerWorkspace({
             </div>
           </div>
 
-          <div
-            style={{
-              paddingTop: 8,
-              borderTop: '1px dashed var(--border-subtle)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 6,
-            }}
-          >
+          <div className="designer-group-box">
+            <div className="group-box-header" style={{ paddingBottom: 6 }}>
+              <div className="group-box-title-wrap">
+                <span className="group-box-num">★</span>
+                <div>
+                  <div className="group-box-title">คลังแม่แบบที่บันทึก & นำเข้า–ส่งออก (.json)</div>
+                  <div className="group-box-sub">
+                    {activeProfile
+                      ? `กำลังใช้งาน: "${activeProfile.name}"`
+                      : 'บันทึกชุดออกแบบใหม่เพื่อใช้งานซ้ำหรือส่งต่อให้เครื่องอื่น'}
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                <input
+                  ref={importFileRef}
+                  type="file"
+                  accept=".json"
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) onImportDesignProfile(file);
+                    e.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => importFileRef.current?.click()}
+                  title="นำเข้าชุดแม่แบบ (.json) จากเครื่องอื่น"
+                >
+                  <Upload size={12} /> นำเข้า (.json)
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => onExportDesignProfile(buildCurrentAdHocProfile())}
+                  title="ส่งออกการออกแบบปัจจุบันเป็นไฟล์ .json"
+                >
+                  <Download size={12} /> ส่งออก (.json)
+                </button>
+              </div>
+            </div>
+
             <form
               onSubmit={handleCreateProfile}
               style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}
@@ -200,7 +306,7 @@ export function CardDesignerWorkspace({
                 style={{ flex: 1, minWidth: 180, height: 32, fontSize: 12.5 }}
                 value={profileName}
                 onChange={(e) => setProfileName(e.target.value)}
-                placeholder="ตั้งชื่อแม่แบบที่ออกแบบใหม่ (เช่น รุ่น 1/2569 กนกมรกต)"
+                placeholder="ตั้งชื่อแม่แบบใหม่ (เช่น รุ่น 1/2569 กนกมรกต)"
                 aria-label="ชื่อแม่แบบที่จะบันทึก"
               />
               <button
@@ -208,36 +314,86 @@ export function CardDesignerWorkspace({
                 className="btn btn-primary btn-sm"
                 disabled={!profileName.trim()}
               >
-                <BookmarkPlus size={13} /> บันทึกแม่แบบนี้
+                <BookmarkPlus size={13} /> บันทึกเป็นชุดใหม่
               </button>
+              {activeProfile && (
+                <button
+                  type="button"
+                  className="btn btn-gold btn-sm"
+                  onClick={() => onUpdateProfile(activeProfile.id, includesFullSetup)}
+                  title={`บันทึกทับการเปลี่ยนแปลงลงใน "${activeProfile.name}"`}
+                >
+                  <Save size={13} /> บันทึกทับชุดเดิม
+                </button>
+              )}
             </form>
+
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 7,
+                fontSize: 11.5,
+                color: 'var(--ink-body)',
+                cursor: 'pointer',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={includesFullSetup}
+                onChange={(e) => setIncludesFullSetup(e.target.checked)}
+                style={{ width: 15, height: 15, accentColor: 'var(--brand-primary)' }}
+              />
+              บันทึกครบชุดทั้งระบบ: ข้อความหน้า–หลัง, ลายไทย, โทนสี, ตรา กทม., ข้อมูล/ลายเซ็นผู้ออกบัตร และระยะพิมพ์ A4
+            </label>
 
             {savedProfiles.length > 0 && (
               <div className="profile-chips-row">
                 <span style={{ fontSize: 11.5, color: 'var(--ink-muted)', fontWeight: 600 }}>
-                  แม่แบบที่บันทึก:
+                  แม่แบบที่บันทึก ({savedProfiles.length}):
                 </span>
-                {savedProfiles.map((prof) => (
-                  <div key={prof.id} className="profile-chip-item">
-                    <button
-                      type="button"
-                      className="profile-chip-load"
-                      onClick={() => onLoadProfile(prof)}
-                      title={`โหลดรูปแบบ "${prof.name}"`}
+                {savedProfiles.map((prof) => {
+                  const isActiveProf = prof.id === activeProfileId;
+                  return (
+                    <div
+                      key={prof.id}
+                      className="profile-chip-item"
+                      style={
+                        isActiveProf
+                          ? { borderColor: 'var(--brand-primary)', background: '#e6f4ee' }
+                          : undefined
+                      }
                     >
-                      {prof.name}
-                    </button>
-                    <button
-                      type="button"
-                      className="profile-chip-del"
-                      onClick={() => onDeleteProfile(prof.id)}
-                      aria-label={`ลบแม่แบบ ${prof.name}`}
-                      title="ลบแม่แบบนี้"
-                    >
-                      <X size={12} />
-                    </button>
-                  </div>
-                ))}
+                      <button
+                        type="button"
+                        className="profile-chip-load"
+                        onClick={() => onLoadProfile(prof)}
+                        title={`โหลดรูปแบบ "${prof.name}"`}
+                      >
+                        {isActiveProf ? `✓ ${prof.name}` : prof.name}
+                        {prof.includesFullSetup ? ' · ครบชุด' : ''}
+                      </button>
+                      <button
+                        type="button"
+                        className="profile-chip-del"
+                        onClick={() => onDuplicateProfile(prof)}
+                        aria-label={`ทำสำเนาแม่แบบ ${prof.name}`}
+                        title="ทำสำเนาแม่แบบนี้"
+                      >
+                        <Copy size={11} />
+                      </button>
+                      <button
+                        type="button"
+                        className="profile-chip-del"
+                        onClick={() => onDeleteProfile(prof.id)}
+                        aria-label={`ลบแม่แบบ ${prof.name}`}
+                        title="ลบแม่แบบนี้"
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -294,121 +450,155 @@ export function CardDesignerWorkspace({
         <div className="panel-body form-stack">
           {section === 'front' && (
             <>
-              <div className="field-group">
-                <label className="field-label" htmlFor="tpl-frontTitle1">
-                  หัวเรื่องบัตร (บรรทัดที่ 1)
-                </label>
-                <input
-                  id="tpl-frontTitle1"
-                  type="text"
-                  className="input-control"
-                  value={tpl.frontTitle1}
-                  onChange={(e) => patch('frontTitle1', e.target.value)}
-                />
-              </div>
-
-              <div className="field-group">
-                <label className="field-label" htmlFor="tpl-frontTitle2">
-                  อ้างอิงกฎหมาย / ระเบียบ (บรรทัดที่ 2)
-                </label>
-                <input
-                  id="tpl-frontTitle2"
-                  type="text"
-                  className="input-control"
-                  value={tpl.frontTitle2}
-                  onChange={(e) => patch('frontTitle2', e.target.value)}
-                />
-              </div>
-
-              <div className="field-group">
-                <label className="field-label" htmlFor="tpl-frontProjectLine1">
-                  ชื่อโครงการ (บรรทัดที่ 1)
-                </label>
-                <input
-                  id="tpl-frontProjectLine1"
-                  type="text"
-                  className="input-control"
-                  value={tpl.frontProjectLine1}
-                  onChange={(e) => patch('frontProjectLine1', e.target.value)}
-                />
-              </div>
-
-              <div className="field-group">
-                <label className="field-label" htmlFor="tpl-frontProjectLine2">
-                  ชื่อโครงการ (บรรทัดที่ 2)
-                </label>
-                <input
-                  id="tpl-frontProjectLine2"
-                  type="text"
-                  className="input-control"
-                  value={tpl.frontProjectLine2}
-                  onChange={(e) => patch('frontProjectLine2', e.target.value)}
-                />
-              </div>
-
-              <div className="form-grid-2">
-                <div className="field-group">
-                  <label className="field-label" htmlFor="tpl-frontDept">
-                    หน่วยงานหลัก (ล่างซ้าย)
-                  </label>
-                  <input
-                    id="tpl-frontDept"
-                    type="text"
-                    className="input-control"
-                    value={tpl.frontDepartment}
-                    onChange={(e) => patch('frontDepartment', e.target.value)}
-                  />
+              <div className="designer-group-box">
+                <div className="group-box-header">
+                  <div className="group-box-title-wrap">
+                    <span className="group-box-num">1</span>
+                    <div>
+                      <div className="group-box-title">ข้อความหัวบัตร & ชื่อโครงการ</div>
+                      <div className="group-box-sub">กำหนดข้อความส่วนบนสุดและชื่อโครงการหน้าบัตร</div>
+                    </div>
+                  </div>
                 </div>
                 <div className="field-group">
-                  <label className="field-label" htmlFor="tpl-frontSubDept">
-                    สำนัก / สังกัดกลาง (ล่างซ้าย)
+                  <label className="field-label" htmlFor="tpl-frontTitle1">
+                    หัวเรื่องบัตร (บรรทัดที่ 1)
                   </label>
                   <input
-                    id="tpl-frontSubDept"
+                    id="tpl-frontTitle1"
                     type="text"
                     className="input-control"
-                    value={tpl.frontSubDepartment}
-                    onChange={(e) => patch('frontSubDepartment', e.target.value)}
+                    value={tpl.frontTitle1}
+                    onChange={(e) => patch('frontTitle1', e.target.value)}
+                  />
+                </div>
+
+                <div className="field-group">
+                  <label className="field-label" htmlFor="tpl-frontTitle2">
+                    อ้างอิงกฎหมาย / ระเบียบ (บรรทัดที่ 2)
+                  </label>
+                  <input
+                    id="tpl-frontTitle2"
+                    type="text"
+                    className="input-control"
+                    value={tpl.frontTitle2}
+                    onChange={(e) => patch('frontTitle2', e.target.value)}
+                  />
+                </div>
+
+                <div className="field-group">
+                  <label className="field-label" htmlFor="tpl-frontProjectLine1">
+                    ชื่อโครงการ (บรรทัดที่ 1)
+                  </label>
+                  <input
+                    id="tpl-frontProjectLine1"
+                    type="text"
+                    className="input-control"
+                    value={tpl.frontProjectLine1}
+                    onChange={(e) => patch('frontProjectLine1', e.target.value)}
+                  />
+                </div>
+
+                <div className="field-group">
+                  <label className="field-label" htmlFor="tpl-frontProjectLine2">
+                    ชื่อโครงการ (บรรทัดที่ 2)
+                  </label>
+                  <input
+                    id="tpl-frontProjectLine2"
+                    type="text"
+                    className="input-control"
+                    value={tpl.frontProjectLine2}
+                    onChange={(e) => patch('frontProjectLine2', e.target.value)}
                   />
                 </div>
               </div>
 
-              <div className="form-grid-2">
-                <div className="field-group">
-                  <label className="field-label" htmlFor="tpl-lblCardNo">
-                    ป้าย “เลขที่”
-                  </label>
-                  <input
-                    id="tpl-lblCardNo"
-                    type="text"
-                    className="input-control"
-                    value={tpl.labelCardNumber}
-                    onChange={(e) => patch('labelCardNumber', e.target.value)}
-                  />
+              <div className="designer-group-box">
+                <div className="group-box-header">
+                  <div className="group-box-title-wrap">
+                    <span className="group-box-num">2</span>
+                    <div>
+                      <div className="group-box-title">หน่วยงานสังกัด & ป้ายกำกับช่องข้อมูล</div>
+                      <div className="group-box-sub">ปรับชื่อหน่วยงานล่างซ้าย และป้ายกำกับเลขที่/วันที่</div>
+                    </div>
+                  </div>
                 </div>
-                <div className="field-group">
-                  <label className="field-label" htmlFor="tpl-lblIssue">
-                    ป้าย “วันที่ออกบัตร”
-                  </label>
-                  <input
-                    id="tpl-lblIssue"
-                    type="text"
-                    className="input-control"
-                    value={tpl.labelIssueDate}
-                    onChange={(e) => patch('labelIssueDate', e.target.value)}
-                  />
+                <div className="form-grid-2">
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="tpl-frontDept">
+                      หน่วยงานหลัก (ล่างซ้าย)
+                    </label>
+                    <input
+                      id="tpl-frontDept"
+                      type="text"
+                      className="input-control"
+                      value={tpl.frontDepartment}
+                      onChange={(e) => patch('frontDepartment', e.target.value)}
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="tpl-frontSubDept">
+                      สำนัก / สังกัดกลาง (ล่างซ้าย)
+                    </label>
+                    <input
+                      id="tpl-frontSubDept"
+                      type="text"
+                      className="input-control"
+                      value={tpl.frontSubDepartment}
+                      onChange={(e) => patch('frontSubDepartment', e.target.value)}
+                    />
+                  </div>
                 </div>
-                <div className="field-group">
-                  <label className="field-label" htmlFor="tpl-lblExpiry">
-                    ป้าย “บัตรหมดอายุ”
-                  </label>
-                  <input
-                    id="tpl-lblExpiry"
-                    type="text"
-                    className="input-control"
-                    value={tpl.labelExpiryDate}
-                    onChange={(e) => patch('labelExpiryDate', e.target.value)}
-                  />
+
+                <div className="form-grid-2">
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="tpl-lblCardNo">
+                      ป้าย “เลขที่”
+                    </label>
+                    <input
+                      id="tpl-lblCardNo"
+                      type="text"
+                      className="input-control"
+                      value={tpl.labelCardNumber}
+                      onChange={(e) => patch('labelCardNumber', e.target.value)}
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="tpl-lblIssue">
+                      ป้าย “วันที่ออกบัตร”
+                    </label>
+                    <input
+                      id="tpl-lblIssue"
+                      type="text"
+                      className="input-control"
+                      value={tpl.labelIssueDate}
+                      onChange={(e) => patch('labelIssueDate', e.target.value)}
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="tpl-lblExpiry">
+                      ป้าย “บัตรหมดอายุ”
+                    </label>
+                    <input
+                      id="tpl-lblExpiry"
+                      type="text"
+                      className="input-control"
+                      value={tpl.labelExpiryDate}
+                      onChange={(e) => patch('labelExpiryDate', e.target.value)}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="designer-group-box">
+                <div className="group-box-header">
+                  <div className="group-box-title-wrap">
+                    <span className="group-box-num">3</span>
+                    <div>
+                      <div className="group-box-title">ตราสัญลักษณ์หน้าบัตร & ขนาด</div>
+                      <div className="group-box-sub">กำหนดขนาด มม. และตำแหน่งวางตราประจำหน่วยงาน</div>
+                    </div>
+                  </div>
                 </div>
                 <div className="field-group">
                   <label className="field-label" htmlFor="tpl-logoSize">
@@ -425,25 +615,25 @@ export function CardDesignerWorkspace({
                     onChange={(e) => patch('logoSizeMm', Number(e.target.value))}
                   />
                 </div>
-              </div>
 
-              <div className="field-group">
-                <span className="field-label">การจัดวางตราสัญลักษณ์หน้าบัตร</span>
-                <div className="segmented-control">
-                  <button
-                    type="button"
-                    className={`segmented-btn ${tpl.logoAlign === 'center' ? 'active' : ''}`}
-                    onClick={() => patch('logoAlign', 'center')}
-                  >
-                    กึ่งกลางบน (มาตรฐาน กทม.)
-                  </button>
-                  <button
-                    type="button"
-                    className={`segmented-btn ${tpl.logoAlign === 'top-left' ? 'active' : ''}`}
-                    onClick={() => patch('logoAlign', 'top-left')}
-                  >
-                    มุมบนซ้ายคู่หัวเรื่อง
-                  </button>
+                <div className="field-group">
+                  <span className="field-label">การจัดวางตราสัญลักษณ์หน้าบัตร</span>
+                  <div className="segmented-control">
+                    <button
+                      type="button"
+                      className={`segmented-btn ${tpl.logoAlign === 'center' ? 'active' : ''}`}
+                      onClick={() => patch('logoAlign', 'center')}
+                    >
+                      กึ่งกลางบน (มาตรฐาน กทม.)
+                    </button>
+                    <button
+                      type="button"
+                      className={`segmented-btn ${tpl.logoAlign === 'top-left' ? 'active' : ''}`}
+                      onClick={() => patch('logoAlign', 'top-left')}
+                    >
+                      มุมบนซ้ายคู่หัวเรื่อง
+                    </button>
+                  </div>
                 </div>
               </div>
             </>
@@ -451,251 +641,269 @@ export function CardDesignerWorkspace({
 
           {section === 'back' && (
             <>
-              <div className="form-grid-2">
-                <div className="field-group">
-                  <label className="field-label" htmlFor="tpl-backCitizen">
-                    หัวข้อเลขประชาชน
-                  </label>
-                  <input
-                    id="tpl-backCitizen"
-                    type="text"
-                    className="input-control"
-                    value={tpl.backCitizenLabel}
-                    onChange={(e) => patch('backCitizenLabel', e.target.value)}
-                  />
-                </div>
-                <div className="field-group">
-                  <label className="field-label" htmlFor="tpl-backHolderSign">
-                    ป้ายลายมือชื่อผู้ถือบัตร
-                  </label>
-                  <input
-                    id="tpl-backHolderSign"
-                    type="text"
-                    className="input-control"
-                    value={tpl.backHolderSignLabel}
-                    onChange={(e) => patch('backHolderSignLabel', e.target.value)}
-                  />
-                </div>
-                <div className="field-group">
-                  <label className="field-label" htmlFor="tpl-backName">
-                    ป้าย “ชื่อ - สกุล”
-                  </label>
-                  <input
-                    id="tpl-backName"
-                    type="text"
-                    className="input-control"
-                    value={tpl.backNameLabel}
-                    onChange={(e) => patch('backNameLabel', e.target.value)}
-                  />
-                </div>
-                <div className="field-group">
-                  <label className="field-label" htmlFor="tpl-backAff">
-                    ป้าย “สังกัด”
-                  </label>
-                  <input
-                    id="tpl-backAff"
-                    type="text"
-                    className="input-control"
-                    value={tpl.backAffiliationLabel}
-                    onChange={(e) => patch('backAffiliationLabel', e.target.value)}
-                  />
-                </div>
-                <div className="field-group">
-                  <label className="field-label" htmlFor="tpl-backPos">
-                    ป้าย “ตำแหน่ง”
-                  </label>
-                  <input
-                    id="tpl-backPos"
-                    type="text"
-                    className="input-control"
-                    value={tpl.backPositionLabel}
-                    onChange={(e) => patch('backPositionLabel', e.target.value)}
-                  />
-                </div>
-                <div className="field-group">
-                  <label className="field-label" htmlFor="tpl-backDist">
-                    ป้าย “เขตพื้นที่”
-                  </label>
-                  <input
-                    id="tpl-backDist"
-                    type="text"
-                    className="input-control"
-                    value={tpl.backDistrictLabel}
-                    onChange={(e) => patch('backDistrictLabel', e.target.value)}
-                  />
-                </div>
-                <div className="field-group">
-                  <label className="field-label" htmlFor="tpl-backIssuerPosPrefix">
-                    คำนำหน้าตำแหน่งผู้ออกบัตร
-                  </label>
-                  <input
-                    id="tpl-backIssuerPosPrefix"
-                    type="text"
-                    className="input-control"
-                    value={tpl.backIssuerPosPrefix}
-                    onChange={(e) => patch('backIssuerPosPrefix', e.target.value)}
-                  />
-                </div>
-                <div className="field-group">
-                  <label className="field-label" htmlFor="tpl-backIssuerRole">
-                    ป้าย “ผู้ออกบัตร”
-                  </label>
-                  <input
-                    id="tpl-backIssuerRole"
-                    type="text"
-                    className="input-control"
-                    value={tpl.backIssuerRoleLabel}
-                    onChange={(e) => patch('backIssuerRoleLabel', e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div className="field-group">
-                <label className="field-label" htmlFor="tpl-backFootnote">
-                  ข้อความหมายเหตุท้ายบัตร
-                </label>
-                <textarea
-                  id="tpl-backFootnote"
-                  rows={2}
-                  className="input-control"
-                  style={{ height: 'auto', padding: '8px 11px', resize: 'vertical' }}
-                  value={tpl.backFootnote}
-                  onChange={(e) => patch('backFootnote', e.target.value)}
-                />
-              </div>
-
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 9,
-                  padding: 12,
-                  borderRadius: 10,
-                  background: 'var(--bg-surface-muted)',
-                  border: '1px solid var(--border-subtle)',
-                }}
-              >
-                <label
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 10,
-                    fontSize: 13,
-                    fontWeight: 500,
-                    cursor: 'pointer',
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={tpl.showDottedGuides}
-                    onChange={(e) => patch('showDottedGuides', e.target.checked)}
-                    style={{ width: 16, height: 16, accentColor: 'var(--brand-primary)' }}
-                  />
-                  แสดงเส้นประนำสายตาใต้ช่องข้อมูลและชื่อผู้ออกบัตร
-                </label>
-
-                <label
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 10,
-                    fontSize: 13,
-                    fontWeight: 500,
-                    cursor: 'pointer',
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={tpl.showHolderPositionOnBack}
-                    onChange={(e) => patch('showHolderPositionOnBack', e.target.checked)}
-                    style={{ width: 16, height: 16, accentColor: 'var(--brand-primary)' }}
-                  />
-                  แสดงบรรทัด “ตำแหน่งผู้ถือบัตร” ใต้สังกัด
-                </label>
-
-                <label
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 10,
-                    fontSize: 13,
-                    fontWeight: 500,
-                    cursor: 'pointer',
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={tpl.showDistrictOnBack}
-                    onChange={(e) => patch('showDistrictOnBack', e.target.checked)}
-                    style={{ width: 16, height: 16, accentColor: 'var(--brand-primary)' }}
-                  />
-                  แสดงบรรทัด “เขตพื้นที่ปฏิบัติงาน” บนหลังบัตร
-                </label>
-
-                <label
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 10,
-                    fontSize: 13,
-                    fontWeight: 500,
-                    cursor: 'pointer',
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={tpl.showQrCode}
-                    onChange={(e) => patch('showQrCode', e.target.checked)}
-                    style={{ width: 16, height: 16, accentColor: 'var(--brand-primary)' }}
-                  />
-                  แสดง QR Code ตรวจสอบบัตรมุมขวาล่าง (สแกนดูข้อมูลยืนยันได้จริง)
-                </label>
-
-                {tpl.showQrCode && (
-                  <div style={{ paddingLeft: 26 }}>
-                    <span className="field-label" style={{ display: 'block', marginBottom: 4 }}>
-                      ข้อมูลที่บรรจุใน QR Code
-                    </span>
-                    <div className="segmented-control">
-                      {(
-                        [
-                          ['official', 'มาตรฐาน (เลขบัตร/ชื่อ/สังกัด/หมดอายุ)'],
-                          ['full', 'ละเอียด (+เขต/วันออกบัตร/ผู้ออกบัตร)'],
-                        ] as [QrContentMode, string][]
-                      ).map(([modeId, label]) => (
-                        <button
-                          key={modeId}
-                          type="button"
-                          className={`segmented-btn ${
-                            (tpl.qrContentMode || 'official') === modeId ? 'active' : ''
-                          }`}
-                          onClick={() => patch('qrContentMode', modeId)}
-                        >
-                          {label}
-                        </button>
-                      ))}
+              <div className="designer-group-box">
+                <div className="group-box-header">
+                  <div className="group-box-title-wrap">
+                    <span className="group-box-num">1</span>
+                    <div>
+                      <div className="group-box-title">ป้ายกำกับข้อมูลหลังบัตร & ผู้ออกบัตร</div>
+                      <div className="group-box-sub">แก้หัวข้อทุกช่องและข้อความหมายเหตุด้านล่าง</div>
                     </div>
                   </div>
-                )}
+                </div>
+                <div className="form-grid-2">
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="tpl-backCitizen">
+                      หัวข้อเลขประชาชน
+                    </label>
+                    <input
+                      id="tpl-backCitizen"
+                      type="text"
+                      className="input-control"
+                      value={tpl.backCitizenLabel}
+                      onChange={(e) => patch('backCitizenLabel', e.target.value)}
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="tpl-backHolderSign">
+                      ป้ายลายมือชื่อผู้ถือบัตร
+                    </label>
+                    <input
+                      id="tpl-backHolderSign"
+                      type="text"
+                      className="input-control"
+                      value={tpl.backHolderSignLabel}
+                      onChange={(e) => patch('backHolderSignLabel', e.target.value)}
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="tpl-backName">
+                      ป้าย “ชื่อ - สกุล”
+                    </label>
+                    <input
+                      id="tpl-backName"
+                      type="text"
+                      className="input-control"
+                      value={tpl.backNameLabel}
+                      onChange={(e) => patch('backNameLabel', e.target.value)}
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="tpl-backAff">
+                      ป้าย “สังกัด”
+                    </label>
+                    <input
+                      id="tpl-backAff"
+                      type="text"
+                      className="input-control"
+                      value={tpl.backAffiliationLabel}
+                      onChange={(e) => patch('backAffiliationLabel', e.target.value)}
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="tpl-backPos">
+                      ป้าย “ตำแหน่ง”
+                    </label>
+                    <input
+                      id="tpl-backPos"
+                      type="text"
+                      className="input-control"
+                      value={tpl.backPositionLabel}
+                      onChange={(e) => patch('backPositionLabel', e.target.value)}
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="tpl-backDist">
+                      ป้าย “เขตพื้นที่”
+                    </label>
+                    <input
+                      id="tpl-backDist"
+                      type="text"
+                      className="input-control"
+                      value={tpl.backDistrictLabel}
+                      onChange={(e) => patch('backDistrictLabel', e.target.value)}
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="tpl-backIssuerPosPrefix">
+                      คำนำหน้าตำแหน่งผู้ออกบัตร
+                    </label>
+                    <input
+                      id="tpl-backIssuerPosPrefix"
+                      type="text"
+                      className="input-control"
+                      value={tpl.backIssuerPosPrefix}
+                      onChange={(e) => patch('backIssuerPosPrefix', e.target.value)}
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="tpl-backIssuerRole">
+                      ป้าย “ผู้ออกบัตร”
+                    </label>
+                    <input
+                      id="tpl-backIssuerRole"
+                      type="text"
+                      className="input-control"
+                      value={tpl.backIssuerRoleLabel}
+                      onChange={(e) => patch('backIssuerRoleLabel', e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="field-group">
+                  <label className="field-label" htmlFor="tpl-backFootnote">
+                    ข้อความหมายเหตุท้ายบัตร
+                  </label>
+                  <textarea
+                    id="tpl-backFootnote"
+                    rows={2}
+                    className="input-control"
+                    style={{ height: 'auto', padding: '8px 11px', resize: 'vertical' }}
+                    value={tpl.backFootnote}
+                    onChange={(e) => patch('backFootnote', e.target.value)}
+                  />
+                </div>
               </div>
 
-              <div className="field-group">
-                <span className="field-label">รูปทรงกรอบรูปถ่าย (24 × 29 มม.)</span>
-                <div className="segmented-control">
-                  <button
-                    type="button"
-                    className={`segmented-btn ${tpl.photoShape === 'square' ? 'active' : ''}`}
-                    onClick={() => patch('photoShape', 'square')}
+              <div className="designer-group-box">
+                <div className="group-box-header">
+                  <div className="group-box-title-wrap">
+                    <span className="group-box-num">2</span>
+                    <div>
+                      <div className="group-box-title">องค์ประกอบเพิ่มเติม, QR Code & รูปถ่าย</div>
+                      <div className="group-box-sub">เลือกเปิด/ปิดเส้นประ QR Code และทรงกรอบรูปถ่าย</div>
+                    </div>
+                  </div>
+                </div>
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 9,
+                  }}
+                >
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      fontSize: 13,
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                    }}
                   >
-                    สี่เหลี่ยมมุมคม (ราชการ)
-                  </button>
-                  <button
-                    type="button"
-                    className={`segmented-btn ${tpl.photoShape === 'rounded' ? 'active' : ''}`}
-                    onClick={() => patch('photoShape', 'rounded')}
+                    <input
+                      type="checkbox"
+                      checked={tpl.showDottedGuides}
+                      onChange={(e) => patch('showDottedGuides', e.target.checked)}
+                      style={{ width: 16, height: 16, accentColor: 'var(--brand-primary)' }}
+                    />
+                    แสดงเส้นประนำสายตาใต้ช่องข้อมูลและชื่อผู้ออกบัตร
+                  </label>
+
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      fontSize: 13,
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                    }}
                   >
-                    ขอบมนทันสมัย
-                  </button>
+                    <input
+                      type="checkbox"
+                      checked={tpl.showHolderPositionOnBack}
+                      onChange={(e) => patch('showHolderPositionOnBack', e.target.checked)}
+                      style={{ width: 16, height: 16, accentColor: 'var(--brand-primary)' }}
+                    />
+                    แสดงบรรทัด “ตำแหน่งผู้ถือบัตร” ใต้สังกัด
+                  </label>
+
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      fontSize: 13,
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={tpl.showDistrictOnBack}
+                      onChange={(e) => patch('showDistrictOnBack', e.target.checked)}
+                      style={{ width: 16, height: 16, accentColor: 'var(--brand-primary)' }}
+                    />
+                    แสดงบรรทัด “เขตพื้นที่ปฏิบัติงาน” บนหลังบัตร
+                  </label>
+
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      fontSize: 13,
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={tpl.showQrCode}
+                      onChange={(e) => patch('showQrCode', e.target.checked)}
+                      style={{ width: 16, height: 16, accentColor: 'var(--brand-primary)' }}
+                    />
+                    แสดง QR Code ตรวจสอบบัตรมุมขวาล่าง (สแกนดูข้อมูลยืนยันได้จริง)
+                  </label>
+
+                  {tpl.showQrCode && (
+                    <div style={{ paddingLeft: 26 }}>
+                      <span className="field-label" style={{ display: 'block', marginBottom: 4 }}>
+                        ข้อมูลที่บรรจุใน QR Code
+                      </span>
+                      <div className="segmented-control">
+                        {(
+                          [
+                            ['official', 'มาตรฐาน (เลขบัตร/ชื่อ/สังกัด/หมดอายุ)'],
+                            ['full', 'ละเอียด (+เขต/วันออกบัตร/ผู้ออกบัตร)'],
+                          ] as [QrContentMode, string][]
+                        ).map(([modeId, label]) => (
+                          <button
+                            key={modeId}
+                            type="button"
+                            className={`segmented-btn ${
+                              (tpl.qrContentMode || 'official') === modeId ? 'active' : ''
+                            }`}
+                            onClick={() => patch('qrContentMode', modeId)}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="field-group">
+                  <span className="field-label">รูปทรงกรอบรูปถ่าย (24 × 29 มม.)</span>
+                  <div className="segmented-control">
+                    <button
+                      type="button"
+                      className={`segmented-btn ${tpl.photoShape === 'square' ? 'active' : ''}`}
+                      onClick={() => patch('photoShape', 'square')}
+                    >
+                      สี่เหลี่ยมมุมคม (ราชการ)
+                    </button>
+                    <button
+                      type="button"
+                      className={`segmented-btn ${tpl.photoShape === 'rounded' ? 'active' : ''}`}
+                      onClick={() => patch('photoShape', 'rounded')}
+                    >
+                      ขอบมนทันสมัย
+                    </button>
+                  </div>
                 </div>
               </div>
             </>
@@ -703,132 +911,155 @@ export function CardDesignerWorkspace({
 
           {section === 'style' && (
             <>
-              <div className="field-group">
-                <span className="field-label">รูปแบบกรอบและหัวบัตร (Visual Accent)</span>
-                <div style={{ display: 'grid', gap: 8 }}>
-                  {(
-                    [
-                      ['classic', 'ขาว-ดำ ราชการมาตรฐาน', 'เน้นพื้นขาวสะอาดตามต้นฉบับสำนักงานสัตวแพทย์ฯ'],
-                      ['emerald-header', 'แถบหัวสีทางการ + เส้นทอง', 'เพิ่มแถบสีประจำหน่วยงานด้านบนบัตรทั้ง 2 ด้าน'],
-                      ['emerald-double', 'กรอบคู่สองชั้นรอบใบ', 'ล้อมกรอบสองชั้นให้ความรู้สึกบัตรทางการระดับองค์กร'],
-                    ] as [CardVisualTheme, string, string][]
-                  ).map(([themeId, title, desc]) => (
-                    <button
-                      key={themeId}
-                      type="button"
-                      onClick={() => patch('visualTheme', themeId)}
-                      style={{
-                        textAlign: 'left',
-                        padding: '9px 12px',
-                        borderRadius: 9,
-                        border:
-                          tpl.visualTheme === themeId
-                            ? '1.5px solid var(--brand-primary)'
-                            : '1px solid var(--border-subtle)',
-                        background:
-                          tpl.visualTheme === themeId ? 'var(--brand-primary-soft)' : '#ffffff',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--ink-strong)' }}>
-                        {title}
-                      </div>
-                      <div style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>{desc}</div>
-                    </button>
-                  ))}
+              <div className="designer-group-box">
+                <div className="group-box-header">
+                  <div className="group-box-title-wrap">
+                    <span className="group-box-num">1</span>
+                    <div>
+                      <div className="group-box-title">โครงสร้างกรอบ, โทนสีหลัก & ลายน้ำ</div>
+                      <div className="group-box-sub">เลือกรูปแบบกรอบ สีประจำหน่วยงาน และตราจางพื้นหลัง</div>
+                    </div>
+                  </div>
                 </div>
-              </div>
-
-              <div className="field-group">
-                <span className="field-label">โทนสีเน้นสำหรับแถบ/กรอบบัตร และกรอบใบรับรอง</span>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
-                  {(Object.keys(ACCENT_COLOR_TOKENS) as CardAccentColor[]).map((colorKey) => {
-                    const token = ACCENT_COLOR_TOKENS[colorKey];
-                    const selected = (tpl.themeAccent || 'emerald') === colorKey;
-                    return (
+                <div className="field-group">
+                  <span className="field-label">รูปแบบกรอบและหัวบัตร (Visual Accent)</span>
+                  <div style={{ display: 'grid', gap: 8 }}>
+                    {(
+                      [
+                        ['classic', 'ขาว-ดำ ราชการมาตรฐาน', 'เน้นพื้นขาวสะอาดตามต้นฉบับสำนักงานสัตวแพทย์ฯ'],
+                        ['emerald-header', 'แถบหัวสีทางการ + เส้นทอง', 'เพิ่มแถบสีประจำหน่วยงานด้านบนบัตรทั้ง 2 ด้าน'],
+                        ['emerald-double', 'กรอบคู่สองชั้นรอบใบ', 'ล้อมกรอบสองชั้นให้ความรู้สึกบัตรทางการระดับองค์กร'],
+                      ] as [CardVisualTheme, string, string][]
+                    ).map(([themeId, title, desc]) => (
                       <button
-                        key={colorKey}
+                        key={themeId}
                         type="button"
-                        onClick={() => patch('themeAccent', colorKey)}
+                        onClick={() => patch('visualTheme', themeId)}
                         style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 8,
-                          padding: '8px 10px',
-                          borderRadius: 8,
-                          border: selected
-                            ? '1.5px solid var(--brand-primary)'
-                            : '1px solid var(--border-subtle)',
-                          background: selected ? 'var(--brand-primary-soft)' : '#ffffff',
+                          textAlign: 'left',
+                          padding: '9px 12px',
+                          borderRadius: 9,
+                          border:
+                            tpl.visualTheme === themeId
+                              ? '1.5px solid var(--brand-primary)'
+                              : '1px solid var(--border-subtle)',
+                          background:
+                            tpl.visualTheme === themeId ? 'var(--brand-primary-soft)' : '#ffffff',
                           cursor: 'pointer',
-                          fontSize: 12.5,
-                          fontWeight: 600,
-                          color: 'var(--ink-strong)',
                         }}
                       >
-                        <span
-                          style={{
-                            width: 16,
-                            height: 16,
-                            borderRadius: 4,
-                            background: token.primary,
-                            border: `2px solid ${token.gold}`,
-                            flexShrink: 0,
-                          }}
-                        />
-                        {token.label}
+                        <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--ink-strong)' }}>
+                          {title}
+                        </div>
+                        <div style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>{desc}</div>
                       </button>
-                    );
-                  })}
+                    ))}
+                  </div>
+                </div>
+
+                <div className="field-group">
+                  <span className="field-label">โทนสีเน้นสำหรับแถบ/กรอบบัตร และกรอบใบรับรอง</span>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+                    {(Object.keys(ACCENT_COLOR_TOKENS) as CardAccentColor[]).map((colorKey) => {
+                      const token = ACCENT_COLOR_TOKENS[colorKey];
+                      const selected = (tpl.themeAccent || 'emerald') === colorKey;
+                      return (
+                        <button
+                          key={colorKey}
+                          type="button"
+                          onClick={() => patch('themeAccent', colorKey)}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            padding: '8px 10px',
+                            borderRadius: 8,
+                            border: selected
+                              ? '1.5px solid var(--brand-primary)'
+                              : '1px solid var(--border-subtle)',
+                            background: selected ? 'var(--brand-primary-soft)' : '#ffffff',
+                            cursor: 'pointer',
+                            fontSize: 12.5,
+                            fontWeight: 600,
+                            color: 'var(--ink-strong)',
+                          }}
+                        >
+                          <span
+                            style={{
+                              width: 16,
+                              height: 16,
+                              borderRadius: 4,
+                              background: token.primary,
+                              border: `2px solid ${token.gold}`,
+                              flexShrink: 0,
+                            }}
+                          />
+                          {token.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    padding: 10,
+                    borderRadius: 10,
+                    background: '#ffffff',
+                    border: '1px solid var(--border-subtle)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      fontSize: 13,
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={tpl.showWatermark}
+                      onChange={(e) => patch('showWatermark', e.target.checked)}
+                      style={{ width: 16, height: 16, accentColor: 'var(--brand-primary)' }}
+                    />
+                    <Shield size={15} color="var(--brand-primary)" /> เปิดลายน้ำตราหน่วยงานโปร่งแสงกลางบัตร
+                  </label>
+
+                  {tpl.showWatermark && (
+                    <div className="field-group" style={{ paddingLeft: 26 }}>
+                      <span className="field-label">
+                        ความเข้มลายน้ำ ({Math.round((tpl.watermarkOpacity ?? 0.065) * 100)}%)
+                      </span>
+                      <input
+                        type="range"
+                        className="range-slider"
+                        min={0.03}
+                        max={0.14}
+                        step={0.005}
+                        value={tpl.watermarkOpacity ?? 0.065}
+                        onChange={(e) => patch('watermarkOpacity', Number(e.target.value))}
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
 
-              <div
-                style={{
-                  padding: 12,
-                  borderRadius: 10,
-                  background: 'var(--bg-surface-muted)',
-                  border: '1px solid var(--border-subtle)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 10,
-                }}
-              >
-                <label
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 10,
-                    fontSize: 13,
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={tpl.showWatermark}
-                    onChange={(e) => patch('showWatermark', e.target.checked)}
-                    style={{ width: 16, height: 16, accentColor: 'var(--brand-primary)' }}
-                  />
-                  <Shield size={15} color="var(--brand-primary)" /> เปิดลายน้ำตราหน่วยงานโปร่งแสงกลางบัตร
-                </label>
-
-                {tpl.showWatermark && (
-                  <div className="field-group" style={{ paddingLeft: 26 }}>
-                    <span className="field-label">
-                      ความเข้มลายน้ำ ({Math.round((tpl.watermarkOpacity ?? 0.065) * 100)}%)
-                    </span>
-                    <input
-                      type="range"
-                      className="range-slider"
-                      min={0.03}
-                      max={0.14}
-                      step={0.005}
-                      value={tpl.watermarkOpacity ?? 0.065}
-                      onChange={(e) => patch('watermarkOpacity', Number(e.target.value))}
-                    />
+              <div className="designer-group-box">
+                <div className="group-box-header">
+                  <div className="group-box-title-wrap">
+                    <span className="group-box-num">2</span>
+                    <div>
+                      <div className="group-box-title">ฟอนต์, รูปแบบตัวเลข, วันที่ & สัดส่วน</div>
+                      <div className="group-box-sub">ปรับฟอนต์ราชการ/สมัยใหม่ ขนาดข้อความ และขนาดลายเซ็น</div>
+                    </div>
                   </div>
-                )}
+                </div>
 
                 <label
                   style={{
@@ -848,106 +1079,105 @@ export function CardDesignerWorkspace({
                   />
                   ใส่จุดหลังเดือนย่อตามหลักภาษาไทย (เช่น ๑๕ ม.ค. ๖๙)
                 </label>
-              </div>
 
-              {/* Stacked Full-Width Font & Numeral Controls — Zero Clipping */}
-              <div className="field-group">
-                <span className="field-label">ฟอนต์บนบัตร</span>
-                <div className="segmented-control" style={{ width: '100%' }}>
-                  {(
-                    [
-                      ['THSarabunIT9', 'THSarabunIT9 (ราชการ)'],
-                      ['Sarabun', 'Sarabun สมัยใหม่'],
-                    ] as [CardFontFamily, string][]
-                  ).map(([fontId, label]) => (
-                    <button
-                      key={fontId}
-                      type="button"
-                      className={`segmented-btn ${tpl.cardFont === fontId ? 'active' : ''}`}
-                      style={{ flex: 1 }}
-                      onClick={() => patch('cardFont', fontId)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="field-group">
-                <span className="field-label">ระบบตัวเลขบนบัตร</span>
-                <div className="segmented-control" style={{ width: '100%' }}>
-                  {(
-                    [
-                      ['thai', 'เลขไทย (๐-๙)'],
-                      ['arabic', 'เลขอารบิก (0-9)'],
-                    ] as [NumeralStyle, string][]
-                  ).map(([numId, label]) => (
-                    <button
-                      key={numId}
-                      type="button"
-                      className={`segmented-btn ${tpl.numeralStyle === numId ? 'active' : ''}`}
-                      style={{ flex: 1 }}
-                      onClick={() => patch('numeralStyle', numId)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                {tpl.cardFont === 'THSarabunIT9' && tpl.numeralStyle === 'arabic' && (
-                  <span className="field-hint">
-                    หมายเหตุ: ฟอนต์ THSarabunIT9 แปลงตัวเลขเป็นเลขไทยเสมอ — เลือก “Sarabun สมัยใหม่”
-                    หากต้องการแสดงเลขอารบิก 0-9
-                  </span>
-                )}
-              </div>
-
-              <div className="form-grid-2">
                 <div className="field-group">
-                  <div className="field-label-row">
-                    <span className="field-label">
-                      ขนาดตัวอักษร ({Math.round(tpl.fontScale * 100)}%)
-                    </span>
-                    <button
-                      type="button"
-                      className="field-action-link"
-                      onClick={() => patch('fontScale', DEFAULT_TEMPLATE_CONFIG.fontScale)}
-                    >
-                      100%
-                    </button>
+                  <span className="field-label">ฟอนต์บนบัตร</span>
+                  <div className="segmented-control" style={{ width: '100%' }}>
+                    {(
+                      [
+                        ['THSarabunIT9', 'THSarabunIT9 (ราชการ)'],
+                        ['Sarabun', 'Sarabun สมัยใหม่'],
+                      ] as [CardFontFamily, string][]
+                    ).map(([fontId, label]) => (
+                      <button
+                        key={fontId}
+                        type="button"
+                        className={`segmented-btn ${tpl.cardFont === fontId ? 'active' : ''}`}
+                        style={{ flex: 1 }}
+                        onClick={() => patch('cardFont', fontId)}
+                      >
+                        {label}
+                      </button>
+                    ))}
                   </div>
-                  <input
-                    type="range"
-                    className="range-slider"
-                    min={0.9}
-                    max={1.12}
-                    step={0.02}
-                    value={tpl.fontScale}
-                    onChange={(e) => patch('fontScale', Number(e.target.value))}
-                  />
                 </div>
 
                 <div className="field-group">
-                  <div className="field-label-row">
-                    <span className="field-label">
-                      ขนาดลายเซ็นผู้ออก ({Math.round((tpl.issuerSigScale ?? 1) * 100)}%)
-                    </span>
-                    <button
-                      type="button"
-                      className="field-action-link"
-                      onClick={() => patch('issuerSigScale', 1)}
-                    >
-                      100%
-                    </button>
+                  <span className="field-label">ระบบตัวเลขบนบัตร</span>
+                  <div className="segmented-control" style={{ width: '100%' }}>
+                    {(
+                      [
+                        ['thai', 'เลขไทย (๐-๙)'],
+                        ['arabic', 'เลขอารบิก (0-9)'],
+                      ] as [NumeralStyle, string][]
+                    ).map(([numId, label]) => (
+                      <button
+                        key={numId}
+                        type="button"
+                        className={`segmented-btn ${tpl.numeralStyle === numId ? 'active' : ''}`}
+                        style={{ flex: 1 }}
+                        onClick={() => patch('numeralStyle', numId)}
+                      >
+                        {label}
+                      </button>
+                    ))}
                   </div>
-                  <input
-                    type="range"
-                    className="range-slider"
-                    min={0.75}
-                    max={1.25}
-                    step={0.05}
-                    value={tpl.issuerSigScale ?? 1}
-                    onChange={(e) => patch('issuerSigScale', Number(e.target.value))}
-                  />
+                  {tpl.cardFont === 'THSarabunIT9' && tpl.numeralStyle === 'arabic' && (
+                    <span className="field-hint">
+                      หมายเหตุ: ฟอนต์ THSarabunIT9 แปลงตัวเลขเป็นเลขไทยเสมอ — เลือก “Sarabun สมัยใหม่”
+                      หากต้องการแสดงเลขอารบิก 0-9
+                    </span>
+                  )}
+                </div>
+
+                <div className="form-grid-2">
+                  <div className="field-group">
+                    <div className="field-label-row">
+                      <span className="field-label">
+                        ขนาดตัวอักษร ({Math.round(tpl.fontScale * 100)}%)
+                      </span>
+                      <button
+                        type="button"
+                        className="field-action-link"
+                        onClick={() => patch('fontScale', DEFAULT_TEMPLATE_CONFIG.fontScale)}
+                      >
+                        100%
+                      </button>
+                    </div>
+                    <input
+                      type="range"
+                      className="range-slider"
+                      min={0.9}
+                      max={1.12}
+                      step={0.02}
+                      value={tpl.fontScale}
+                      onChange={(e) => patch('fontScale', Number(e.target.value))}
+                    />
+                  </div>
+
+                  <div className="field-group">
+                    <div className="field-label-row">
+                      <span className="field-label">
+                        ขนาดลายเซ็นผู้ออก ({Math.round((tpl.issuerSigScale ?? 1) * 100)}%)
+                      </span>
+                      <button
+                        type="button"
+                        className="field-action-link"
+                        onClick={() => patch('issuerSigScale', 1)}
+                      >
+                        100%
+                      </button>
+                    </div>
+                    <input
+                      type="range"
+                      className="range-slider"
+                      min={0.75}
+                      max={1.25}
+                      step={0.05}
+                      value={tpl.issuerSigScale ?? 1}
+                      onChange={(e) => patch('issuerSigScale', Number(e.target.value))}
+                    />
+                  </div>
                 </div>
               </div>
             </>
@@ -955,226 +1185,286 @@ export function CardDesignerWorkspace({
 
           {section === 'certificate' && (
             <>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-                <span className="size-lock-badge">
-                  <Lock size={12} /> ขนาดพิมพ์มาตรฐานคงที่ A4 แนวนอน (297 × 210 มม.)
-                </span>
-                <span style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
-                  ปรับแต่งลายไทยและสีได้โดยขอบไม่เพี้ยน
-                </span>
-              </div>
-
-              <div className="field-group">
-                <span className="field-label">ลวดลายกรอบมุมกระดาษลายไทย (เลือกเปลี่ยนได้ 4 แบบ)</span>
-                <div className="ornament-style-grid">
-                  {CERT_STYLE_OPTIONS.map((opt) => {
-                    const currentColor =
-                      CERT_FRAME_COLORS[tpl.certFrameColor || 'gold'] || CERT_FRAME_COLORS.gold;
-                    const thumbUrl = svgMarkupToDataUrl(
-                      getCertCornerSvgMarkup(opt.id, currentColor.primary),
-                    );
-                    const isActive = (tpl.certFrameStyle || 'kanok-ornate') === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        className={`ornament-style-card ${isActive ? 'active' : ''}`}
-                        onClick={() => patch('certFrameStyle', opt.id)}
-                      >
-                        <img
-                          className="ornament-mini-thumb"
-                          src={thumbUrl}
-                          alt={opt.name}
-                        />
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--ink-strong)' }}>
-                            {opt.name}
-                          </div>
-                          <div style={{ fontSize: 11, color: 'var(--ink-muted)', lineHeight: 1.35 }}>
-                            {opt.desc}
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="field-group">
-                <span className="field-label">โทนสีลายไทยและเส้นขอบใบรับรอง</span>
-                <div className="color-swatch-row">
-                  {(Object.keys(CERT_FRAME_COLORS) as CertFrameColor[]).map((colorId) => {
-                    const token = CERT_FRAME_COLORS[colorId];
-                    const isActive = (tpl.certFrameColor || 'gold') === colorId;
-                    return (
-                      <button
-                        key={colorId}
-                        type="button"
-                        className={`color-swatch-pill ${isActive ? 'active' : ''}`}
-                        onClick={() => patch('certFrameColor', colorId)}
-                      >
-                        <span
-                          className="color-swatch-dot"
-                          style={{ background: token.primary }}
-                        />
-                        {token.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="form-grid-2">
-                <label
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    padding: '9px 11px',
-                    borderRadius: 'var(--radius-md)',
-                    border: '1px solid var(--border-subtle)',
-                    background: 'var(--bg-surface-muted)',
-                    fontSize: 12.5,
-                    fontWeight: 500,
-                    cursor: 'pointer',
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={Boolean(tpl.certWatermark)}
-                    onChange={(e) => patch('certWatermark', e.target.checked)}
-                    style={{ width: 16, height: 16, accentColor: 'var(--brand-primary)' }}
-                  />
-                  ลายน้ำตรา กทม. จางกลางใบรับรอง
-                </label>
-
-                <label
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    padding: '9px 11px',
-                    borderRadius: 'var(--radius-md)',
-                    border: '1px solid var(--border-subtle)',
-                    background: 'var(--bg-surface-muted)',
-                    fontSize: 12.5,
-                    fontWeight: 500,
-                    cursor: 'pointer',
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={Boolean(tpl.certShowCardNumber)}
-                    onChange={(e) => patch('certShowCardNumber', e.target.checked)}
-                    style={{ width: 16, height: 16, accentColor: 'var(--brand-primary)' }}
-                  />
-                  แสดงเลขที่บัตรมุมขวาบนใบรับรอง
-                </label>
-              </div>
-
-              <div className="field-group">
-                <div className="field-label-row">
-                  <span className="field-label">
-                    ขนาดตัวอักษรบนใบรับรอง ({Math.round((tpl.certFontScale ?? 1) * 100)}%)
+              <div className="designer-group-box">
+                <div className="group-box-header">
+                  <div className="group-box-title-wrap">
+                    <span className="group-box-num">1</span>
+                    <div>
+                      <div className="group-box-title">ลวดลายไทยกรอบมุมกระดาษ & สีขอบ (A4 คงที่)</div>
+                      <div className="group-box-sub">คงขนาดพิมพ์ A4 แนวนอน 297×210 มม. อย่างแม่นยำ</div>
+                    </div>
+                  </div>
+                  <span className="size-lock-badge">
+                    <Lock size={11} /> A4 ล็อกขนาด
                   </span>
-                  <button
-                    type="button"
-                    className="field-action-link"
-                    onClick={() => patch('certFontScale', 1)}
-                  >
-                    100%
-                  </button>
                 </div>
-                <input
-                  type="range"
-                  className="range-slider"
-                  min={0.85}
-                  max={1.12}
-                  step={0.01}
-                  value={tpl.certFontScale ?? 1}
-                  onChange={(e) => patch('certFontScale', Number(e.target.value))}
-                />
+
+                <div className="field-group">
+                  <span className="field-label">ลวดลายกรอบมุมกระดาษลายไทย (เลือกเปลี่ยนได้ 4 แบบ)</span>
+                  <div className="ornament-style-grid">
+                    {CERT_STYLE_OPTIONS.map((opt) => {
+                      const currentColor =
+                        CERT_FRAME_COLORS[tpl.certFrameColor || 'gold'] || CERT_FRAME_COLORS.gold;
+                      const thumbUrl = svgMarkupToDataUrl(
+                        getCertCornerSvgMarkup(opt.id, currentColor.primary),
+                      );
+                      const isActive = (tpl.certFrameStyle || 'kanok-ornate') === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`ornament-style-card ${isActive ? 'active' : ''}`}
+                          onClick={() => patch('certFrameStyle', opt.id)}
+                        >
+                          <img
+                            className="ornament-mini-thumb"
+                            src={thumbUrl}
+                            alt={opt.name}
+                          />
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--ink-strong)' }}>
+                              {opt.name}
+                            </div>
+                            <div style={{ fontSize: 11, color: 'var(--ink-muted)', lineHeight: 1.35 }}>
+                              {opt.desc}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="field-group">
+                  <span className="field-label">โทนสีลายไทยและเส้นขอบใบรับรอง</span>
+                  <div className="color-swatch-row">
+                    {(Object.keys(CERT_FRAME_COLORS) as CertFrameColor[]).map((colorId) => {
+                      const token = CERT_FRAME_COLORS[colorId];
+                      const isActive = (tpl.certFrameColor || 'gold') === colorId;
+                      return (
+                        <button
+                          key={colorId}
+                          type="button"
+                          className={`color-swatch-pill ${isActive ? 'active' : ''}`}
+                          onClick={() => patch('certFrameColor', colorId)}
+                        >
+                          <span
+                            className="color-swatch-dot"
+                            style={{ background: token.primary }}
+                          />
+                          {token.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="form-grid-2">
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      padding: '9px 11px',
+                      borderRadius: 'var(--radius-md)',
+                      border: '1px solid var(--border-subtle)',
+                      background: '#ffffff',
+                      fontSize: 12.5,
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={Boolean(tpl.certWatermark)}
+                      onChange={(e) => patch('certWatermark', e.target.checked)}
+                      style={{ width: 16, height: 16, accentColor: 'var(--brand-primary)' }}
+                    />
+                    ลายน้ำตรา กทม. จางกลางใบรับรอง
+                  </label>
+
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      padding: '9px 11px',
+                      borderRadius: 'var(--radius-md)',
+                      border: '1px solid var(--border-subtle)',
+                      background: '#ffffff',
+                      fontSize: 12.5,
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={Boolean(tpl.certShowCardNumber)}
+                      onChange={(e) => patch('certShowCardNumber', e.target.checked)}
+                      style={{ width: 16, height: 16, accentColor: 'var(--brand-primary)' }}
+                    />
+                    แสดงเลขที่บัตรมุมขวาบนใบรับรอง
+                  </label>
+                </div>
+
+                <div className="field-group">
+                  <div className="field-label-row">
+                    <span className="field-label">
+                      ขนาดตัวอักษรบนใบรับรอง ({Math.round((tpl.certFontScale ?? 1) * 100)}%)
+                    </span>
+                    <button
+                      type="button"
+                      className="field-action-link"
+                      onClick={() => patch('certFontScale', 1)}
+                    >
+                      100%
+                    </button>
+                  </div>
+                  <input
+                    type="range"
+                    className="range-slider"
+                    min={0.85}
+                    max={1.12}
+                    step={0.01}
+                    value={tpl.certFontScale ?? 1}
+                    onChange={(e) => patch('certFontScale', Number(e.target.value))}
+                  />
+                </div>
               </div>
 
-              <div className="field-group">
-                <label className="field-label" htmlFor="tpl-certOrg">
-                  ชื่อหน่วยงานหัวใบรับรอง
-                </label>
-                <input
-                  id="tpl-certOrg"
-                  type="text"
-                  className="input-control"
-                  value={tpl.certOrgTitle}
-                  onChange={(e) => patch('certOrgTitle', e.target.value)}
-                />
-              </div>
+              <div className="designer-group-box">
+                <div className="group-box-header">
+                  <div className="group-box-title-wrap">
+                    <span className="group-box-num">2</span>
+                    <div>
+                      <div className="group-box-title">ข้อความบนใบประกาศนียบัตร</div>
+                      <div className="group-box-sub">ปรับชื่อหน่วยงาน ชื่อหลักสูตร คำอวยพร และหมายเหตุท้ายหน้า</div>
+                    </div>
+                  </div>
+                </div>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="tpl-certOrg">
+                    ชื่อหน่วยงานหัวใบรับรอง
+                  </label>
+                  <input
+                    id="tpl-certOrg"
+                    type="text"
+                    className="input-control"
+                    value={tpl.certOrgTitle}
+                    onChange={(e) => patch('certOrgTitle', e.target.value)}
+                  />
+                </div>
 
-              <div className="field-group">
-                <label className="field-label" htmlFor="tpl-certCourse1">
-                  ชื่อหลักสูตร / โครงการ (บรรทัดที่ 1)
-                </label>
-                <input
-                  id="tpl-certCourse1"
-                  type="text"
-                  className="input-control"
-                  value={tpl.certCourseLine1}
-                  onChange={(e) => patch('certCourseLine1', e.target.value)}
-                />
-              </div>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="tpl-certCourse1">
+                    ชื่อหลักสูตร / โครงการ (บรรทัดที่ 1)
+                  </label>
+                  <input
+                    id="tpl-certCourse1"
+                    type="text"
+                    className="input-control"
+                    value={tpl.certCourseLine1}
+                    onChange={(e) => patch('certCourseLine1', e.target.value)}
+                  />
+                </div>
 
-              <div className="field-group">
-                <label className="field-label" htmlFor="tpl-certCourse2">
-                  ชื่อหลักสูตร / โครงการ (บรรทัดที่ 2)
-                </label>
-                <input
-                  id="tpl-certCourse2"
-                  type="text"
-                  className="input-control"
-                  value={tpl.certCourseLine2}
-                  onChange={(e) => patch('certCourseLine2', e.target.value)}
-                />
-              </div>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="tpl-certCourse2">
+                    ชื่อหลักสูตร / โครงการ (บรรทัดที่ 2)
+                  </label>
+                  <input
+                    id="tpl-certCourse2"
+                    type="text"
+                    className="input-control"
+                    value={tpl.certCourseLine2}
+                    onChange={(e) => patch('certCourseLine2', e.target.value)}
+                  />
+                </div>
 
-              <div className="field-group">
-                <label className="field-label" htmlFor="tpl-certWish1">
-                  คำอวยพร (บรรทัดที่ 1)
-                </label>
-                <input
-                  id="tpl-certWish1"
-                  type="text"
-                  className="input-control"
-                  value={tpl.certWishLine1}
-                  onChange={(e) => patch('certWishLine1', e.target.value)}
-                />
-              </div>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="tpl-certWish1">
+                    คำอวยพร (บรรทัดที่ 1)
+                  </label>
+                  <input
+                    id="tpl-certWish1"
+                    type="text"
+                    className="input-control"
+                    value={tpl.certWishLine1}
+                    onChange={(e) => patch('certWishLine1', e.target.value)}
+                  />
+                </div>
 
-              <div className="field-group">
-                <label className="field-label" htmlFor="tpl-certWish2">
-                  คำอวยพร (บรรทัดที่ 2)
-                </label>
-                <input
-                  id="tpl-certWish2"
-                  type="text"
-                  className="input-control"
-                  value={tpl.certWishLine2}
-                  onChange={(e) => patch('certWishLine2', e.target.value)}
-                />
-              </div>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="tpl-certWish2">
+                    คำอวยพร (บรรทัดที่ 2)
+                  </label>
+                  <input
+                    id="tpl-certWish2"
+                    type="text"
+                    className="input-control"
+                    value={tpl.certWishLine2}
+                    onChange={(e) => patch('certWishLine2', e.target.value)}
+                  />
+                </div>
 
-              <div className="field-group">
-                <label className="field-label" htmlFor="tpl-certNote">
-                  หมายเหตุด้านล่างใบรับรอง
-                </label>
-                <input
-                  id="tpl-certNote"
-                  type="text"
-                  className="input-control"
-                  value={tpl.certFootnote}
-                  onChange={(e) => patch('certFootnote', e.target.value)}
-                />
+                <div className="field-group">
+                  <label className="field-label" htmlFor="tpl-certNote">
+                    หมายเหตุด้านล่างใบรับรอง
+                  </label>
+                  <input
+                    id="tpl-certNote"
+                    type="text"
+                    className="input-control"
+                    value={tpl.certFootnote}
+                    onChange={(e) => patch('certFootnote', e.target.value)}
+                  />
+                </div>
               </div>
             </>
           )}
+        </div>
+
+        {/* STICKY SAVE-ALL DESIGNER BAR */}
+        <div className="designer-save-bar">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span className={hasUnsavedDesignChanges ? 'designer-unsaved-dot' : 'designer-saved-dot'}>
+              {hasUnsavedDesignChanges
+                ? '● ยังไม่ได้กดบันทึกทับแม่แบบ'
+                : `✓ บันทึกแล้ว (${formatShortTime(lastDesignSavedAt)})`}
+            </span>
+            {activeProfile && (
+              <span style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
+                แม่แบบ: <strong>{activeProfile.name}</strong>
+              </span>
+            )}
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={!canUndoDesign}
+              onClick={onUndoDesign}
+            >
+              <Undo2 size={13} /> ย้อนกลับ
+            </button>
+            {activeProfile && (
+              <button
+                type="button"
+                className="btn btn-gold btn-sm"
+                onClick={() => onUpdateProfile(activeProfile.id, includesFullSetup)}
+              >
+                <Save size={13} /> บันทึกทับชุดเดิม
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => onSaveAllDesign(profileName.trim() || undefined, includesFullSetup)}
+              title="บันทึกการออกแบบทั้งหมด, ข้อมูลผู้ออกบัตร, ตราหน่วยงาน และระยะพิมพ์ทันที (Ctrl+S)"
+            >
+              <Save size={14} /> บันทึกการออกแบบทั้งหมด (Ctrl+S)
+            </button>
+          </div>
         </div>
       </section>
 

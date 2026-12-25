@@ -1,20 +1,26 @@
 import {
   AlertTriangle,
+  Archive,
   CameraOff,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardList,
+  Download,
   FileSpreadsheet,
   IdCard,
   Palette,
   PenTool,
   Plus,
   Printer,
+  Save,
   Settings,
   SlidersHorizontal,
+  Upload,
   XCircle,
 } from 'lucide-react';
 import QRCode from 'qrcode';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BatchImportWorkspace } from './components/BatchImportWorkspace';
 import { CardDesignerWorkspace } from './components/CardDesignerWorkspace';
 import { ConfirmDialog } from './components/ConfirmDialog';
@@ -35,6 +41,8 @@ import type {
   AppSettings,
   CardStatus,
   CardTemplateConfig,
+  RememberedDefaults,
+  SavedFormDraft,
   SavedTemplateProfile,
   ToastItem,
   VolunteerCard,
@@ -48,15 +56,30 @@ import {
   printCertificatesWindow,
   renderCertificatePngBlob,
 } from './utils/canvasExport';
-import { exportBackupJson, mergeImportedCards } from './utils/excelAndBackup';
+import {
+  exportBackupJson,
+  exportDesignProfileJson,
+  exportFullSystemJson,
+  mergeImportedCards,
+  parseDesignProfileJson,
+  parseFullSystemJson,
+} from './utils/excelAndBackup';
 import {
   getStorageStats,
+  loadActiveProfileId,
   loadAllCards,
+  loadDraftVault,
+  loadRememberedDefaults,
   loadSavedTemplateProfiles,
   loadSettings,
+  loadWorkingDraft,
+  saveActiveProfileId,
   saveAllCards,
+  saveDraftVault,
+  saveRememberedDefaults,
   saveSavedTemplateProfiles,
   saveSettings,
+  saveWorkingDraft,
 } from './utils/storage';
 import {
   addYearsMinusOneDay,
@@ -119,11 +142,69 @@ function QrPreviewLarge({ payload }: { payload: string }) {
   );
 }
 
+interface SidebarStepMeta {
+  id: WorkspaceTab;
+  num: string;
+  title: string;
+  shortTitle: string;
+  subtitle: string;
+}
+
+const WORKSPACE_STEPS: SidebarStepMeta[] = [
+  {
+    id: 'studio',
+    num: '01',
+    title: 'ออกบัตร & กรอกข้อมูล',
+    shortTitle: 'ออกบัตร',
+    subtitle: 'บันทึกข้อมูล ดูตัวอย่างสด เก็บร่าง',
+  },
+  {
+    id: 'designer',
+    num: '02',
+    title: 'ออกแบบหน้า–หลังบัตร',
+    shortTitle: 'ออกแบบ',
+    subtitle: 'ปรับข้อความ ลายไทย บันทึกทั้งชุด',
+  },
+  {
+    id: 'registry',
+    num: '03',
+    title: 'ทะเบียนบัตร & สั่งพิมพ์',
+    shortTitle: 'ทะเบียนบัตร',
+    subtitle: 'ค้นหา คัดกรอง จัดชุดพิมพ์ A4',
+  },
+  {
+    id: 'batch',
+    num: '04',
+    title: 'นำเข้าข้อมูล & รูปชุดใหญ่',
+    shortTitle: 'นำเข้าชุด',
+    subtitle: 'Excel / CSV / วางข้อความ / รูปหมู่',
+  },
+  {
+    id: 'settings',
+    num: '05',
+    title: 'ตั้งค่าหน่วยงาน & สำรอง',
+    shortTitle: 'ตั้งค่า',
+    subtitle: 'ตรา กทม. ผู้ออกบัตร ระยะพิมพ์ JSON',
+  },
+];
+
 export function App() {
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const [savedProfiles, setSavedProfiles] = useState<SavedTemplateProfile[]>(() =>
     loadSavedTemplateProfiles(),
   );
+  const [activeProfileId, setActiveProfileId] = useState<string | null>(() => loadActiveProfileId());
+  const [draftVault, setDraftVault] = useState<SavedFormDraft[]>(() => loadDraftVault());
+  const [rememberedDefaults, setRememberedDefaults] = useState<RememberedDefaults>(() =>
+    loadRememberedDefaults(),
+  );
+  const [designHistory, setDesignHistory] = useState<AppSettings[]>([]);
+  const [hasUnsavedDesignChanges, setHasUnsavedDesignChanges] = useState(false);
+  const [lastDesignSavedAt, setLastDesignSavedAt] = useState<string | null>(null);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const systemImportInputRef = useRef<HTMLInputElement | null>(null);
+  const lastHistoryPushTimeRef = useRef<number>(0);
+
   const [cards, setCards] = useState<VolunteerCard[]>([]);
   const [storageEngine, setStorageEngine] = useState<'IndexedDB + LocalMirror' | 'localStorage'>(
     'IndexedDB + LocalMirror',
@@ -135,7 +216,23 @@ export function App() {
   const [registryFilterHint, setRegistryFilterHint] = useState<'all' | CardStatus | 'no_photo'>('all');
   const [registryMountKey, setRegistryMountKey] = useState(0);
 
-  const [draft, setDraft] = useState<VolunteerCard>(() => createBlankCard());
+  const [draft, setDraft] = useState<VolunteerCard>(() => {
+    const working = loadWorkingDraft();
+    if (working && (working.fullName || working.cardNumber || working.citizenId || working.photo)) {
+      return working;
+    }
+    const defs = loadRememberedDefaults();
+    const blank = createBlankCard();
+    return {
+      ...blank,
+      affiliation: defs.affiliation || blank.affiliation,
+      position: defs.position || blank.position,
+      district: defs.district || blank.district,
+      issuingOffice: defs.issuingOffice || blank.issuingOffice,
+      issuerName: defs.issuerName || blank.issuerName,
+      issuerPosition: defs.issuerPosition || blank.issuerPosition,
+    };
+  });
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [printQueue, setPrintQueue] = useState<VolunteerCard[] | null>(null);
 
@@ -168,11 +265,19 @@ export function App() {
 
       setCards(loaded.cards);
       setStorageEngine(loaded.engine);
+      const working = loadWorkingDraft();
+      const hasWorkingProgress = Boolean(
+        working && (working.fullName || working.cardNumber || working.citizenId || working.photo),
+      );
+      if (!hasWorkingProgress) {
+        if (loaded.cards.length > 0) {
+          setDraft({ ...loaded.cards[0] });
+        } else {
+          setDraft(createBlankCard());
+        }
+      }
       if (loaded.cards.length > 0) {
-        setDraft({ ...loaded.cards[0] });
         setSelectedIds(loaded.cards.slice(0, 5).map((c) => c.id));
-      } else {
-        setDraft(createBlankCard());
       }
       setHydrated(true);
 
@@ -198,12 +303,29 @@ export function App() {
   }, [cards, hydrated]);
 
   useEffect(() => {
+    if (!hydrated) return;
+    saveWorkingDraft(draft);
+  }, [draft, hydrated]);
+
+  useEffect(() => {
     saveSettings(settings);
   }, [settings]);
 
   useEffect(() => {
     saveSavedTemplateProfiles(savedProfiles);
   }, [savedProfiles]);
+
+  useEffect(() => {
+    saveActiveProfileId(activeProfileId);
+  }, [activeProfileId]);
+
+  useEffect(() => {
+    saveDraftVault(draftVault);
+  }, [draftVault]);
+
+  useEffect(() => {
+    saveRememberedDefaults(rememberedDefaults);
+  }, [rememberedDefaults]);
 
   const validSelectedIds = useMemo(() => {
     const idSet = new Set(cards.map((c) => c.id));
@@ -300,8 +422,21 @@ export function App() {
     );
   }
 
+  function buildBlankCardWithDefaults(): VolunteerCard {
+    const blank = createBlankCard();
+    return {
+      ...blank,
+      affiliation: rememberedDefaults.affiliation || blank.affiliation,
+      position: rememberedDefaults.position || blank.position,
+      district: rememberedDefaults.district || blank.district,
+      issuingOffice: rememberedDefaults.issuingOffice || blank.issuingOffice,
+      issuerName: rememberedDefaults.issuerName || blank.issuerName,
+      issuerPosition: rememberedDefaults.issuerPosition || blank.issuerPosition,
+    };
+  }
+
   function handleResetForm() {
-    setDraft(createBlankCard());
+    setDraft(buildBlankCardWithDefaults());
     notify('info', 'เปิดแบบฟอร์มสำหรับบันทึกรายการใหม่แล้ว');
   }
 
@@ -561,58 +696,318 @@ export function App() {
     setActiveTab('registry');
   }
 
+  function updateSettingsWithHistory(
+    updater: (prev: AppSettings) => AppSettings,
+    forceNewCheckpoint = false,
+  ) {
+    const now = Date.now();
+    if (forceNewCheckpoint || now - lastHistoryPushTimeRef.current > 800) {
+      setDesignHistory((hist) => [...hist.slice(-24), settings]);
+      lastHistoryPushTimeRef.current = now;
+    }
+    setHasUnsavedDesignChanges(true);
+    setSettings(updater);
+  }
+
+  function handleUndoDesign() {
+    if (designHistory.length === 0) return;
+    const previous = designHistory[designHistory.length - 1];
+    lastHistoryPushTimeRef.current = 0;
+    setDesignHistory((hist) => hist.slice(0, -1));
+    setSettings(previous);
+    setHasUnsavedDesignChanges(true);
+    notify('info', 'ย้อนกลับการตั้งค่าการออกแบบ 1 ขั้นแล้ว');
+  }
+
   function handlePatchTemplate<K extends keyof CardTemplateConfig>(
     key: K,
     value: CardTemplateConfig[K],
   ) {
-    setSettings((prev) => ({
-      ...prev,
-      issuingOffice: key === 'frontSubDepartment' ? String(value) : prev.issuingOffice,
-      template: {
-        ...prev.template,
-        [key]: value,
-      },
-    }));
+    const isDiscreteControl = typeof value === 'boolean' || key === 'certFrameStyle' || key === 'certFrameColor' || key === 'visualTheme' || key === 'themeAccent' || key === 'logoAlign' || key === 'photoShape' || key === 'cardFont' || key === 'numeralStyle' || key === 'qrContentMode';
+    updateSettingsWithHistory(
+      (prev) => ({
+        ...prev,
+        issuingOffice: key === 'frontSubDepartment' ? String(value) : prev.issuingOffice,
+        template: {
+          ...prev.template,
+          [key]: value,
+        },
+      }),
+      isDiscreteControl,
+    );
   }
 
   function handleApplyPreset(preset: CardStylePreset) {
-    setSettings((prev) => ({
-      ...prev,
-      template: {
-        ...prev.template,
-        ...preset.patch,
-      },
-    }));
+    updateSettingsWithHistory(
+      (prev) => ({
+        ...prev,
+        template: {
+          ...prev.template,
+          ...preset.patch,
+        },
+      }),
+      true,
+    );
     notify('success', `ใช้รูปแบบ "${preset.name}" แล้ว`);
   }
 
-  function handleSaveTemplateProfile(name: string) {
+  function captureDesignBundle(current: AppSettings) {
+    return {
+      logoSrc: current.logoSrc,
+      issuerName: current.issuerName,
+      issuerPosition: current.issuerPosition,
+      issuingOffice: current.issuingOffice,
+      issuerSignature: current.issuerSignature,
+      calibration: current.calibration,
+    };
+  }
+
+  function handleSaveTemplateProfile(name: string, includesFullSetup = true) {
+    const now = new Date().toISOString();
     const newProfile: SavedTemplateProfile = {
       id: crypto.randomUUID(),
       name,
-      createdAt: new Date().toISOString(),
+      createdAt: now,
+      updatedAt: now,
+      includesFullSetup,
       template: { ...settings.template },
+      designBundle: includesFullSetup ? captureDesignBundle(settings) : undefined,
     };
     setSavedProfiles((prev) => [newProfile, ...prev.filter((p) => p.name !== name)]);
-    notify('success', `บันทึกแม่แบบ "${name}" เรียบร้อยแล้ว`);
+    setActiveProfileId(newProfile.id);
+    setHasUnsavedDesignChanges(false);
+    setLastDesignSavedAt(now);
+    saveSettings(settings);
+    notify(
+      'success',
+      `บันทึกแม่แบบ "${name}" ${includesFullSetup ? '(ครบทั้งระบบ)' : ''} เรียบร้อยแล้ว`,
+    );
+  }
+
+  function handleUpdateTemplateProfile(profileId: string, includesFullSetup = true) {
+    const now = new Date().toISOString();
+    let updatedName = '';
+    setSavedProfiles((prev) =>
+      prev.map((prof) => {
+        if (prof.id !== profileId) return prof;
+        updatedName = prof.name;
+        return {
+          ...prof,
+          updatedAt: now,
+          includesFullSetup,
+          template: { ...settings.template },
+          designBundle: includesFullSetup ? captureDesignBundle(settings) : undefined,
+        };
+      }),
+    );
+    saveSettings(settings);
+    setHasUnsavedDesignChanges(false);
+    setLastDesignSavedAt(now);
+    if (updatedName) {
+      notify('success', `บันทึกทับแม่แบบ "${updatedName}" เรียบร้อยแล้ว`);
+    } else {
+      notify('success', 'บันทึกการออกแบบปัจจุบันลงระบบแล้ว');
+    }
+  }
+
+  function handleDuplicateTemplateProfile(profile: SavedTemplateProfile) {
+    const now = new Date().toISOString();
+    const copy: SavedTemplateProfile = {
+      ...profile,
+      id: crypto.randomUUID(),
+      name: `${profile.name} (สำเนา)`,
+      createdAt: now,
+      updatedAt: now,
+    };
+    setSavedProfiles((prev) => [copy, ...prev]);
+    setActiveProfileId(copy.id);
+    notify('success', `ทำสำเนาแม่แบบ "${copy.name}" แล้ว`);
   }
 
   function handleLoadTemplateProfile(profile: SavedTemplateProfile) {
+    setDesignHistory((hist) => [...hist.slice(-24), settings]);
+    const bundle = profile.designBundle;
     setSettings((prev) => ({
       ...prev,
-      issuingOffice: profile.template.frontSubDepartment || prev.issuingOffice,
+      logoSrc: bundle?.logoSrc ?? prev.logoSrc,
+      issuerName: bundle?.issuerName ?? prev.issuerName,
+      issuerPosition: bundle?.issuerPosition ?? prev.issuerPosition,
+      issuingOffice: bundle?.issuingOffice ?? profile.template.frontSubDepartment ?? prev.issuingOffice,
+      issuerSignature: bundle?.issuerSignature ?? prev.issuerSignature,
+      calibration: bundle?.calibration ? { ...prev.calibration, ...bundle.calibration } : prev.calibration,
       template: {
         ...DEFAULT_TEMPLATE_CONFIG,
         ...profile.template,
       },
     }));
-    notify('success', `โหลดรูปแบบ "${profile.name}" แล้ว (ขนาดมาตรฐานคงที่)`);
+    setActiveProfileId(profile.id);
+    setHasUnsavedDesignChanges(false);
+    notify(
+      'success',
+      `โหลดรูปแบบ "${profile.name}" ${bundle ? 'พร้อมตั้งค่าทั้งระบบ' : ''} แล้ว`,
+    );
   }
 
   function handleDeleteTemplateProfile(id: string) {
     setSavedProfiles((prev) => prev.filter((p) => p.id !== id));
+    if (activeProfileId === id) setActiveProfileId(null);
     notify('info', 'ลบแม่แบบที่บันทึกไว้แล้ว');
   }
+
+  function handleSaveAllDesign(targetProfileName?: string, includesFullSetup = true) {
+    saveSettings(settings);
+    const trimmed = targetProfileName?.trim();
+    if (trimmed) {
+      handleSaveTemplateProfile(trimmed, includesFullSetup);
+      return;
+    }
+    if (activeProfileId && savedProfiles.some((p) => p.id === activeProfileId)) {
+      handleUpdateTemplateProfile(activeProfileId, includesFullSetup);
+      return;
+    }
+    const now = new Date().toISOString();
+    setHasUnsavedDesignChanges(false);
+    setLastDesignSavedAt(now);
+    notify('success', 'บันทึกการออกแบบหน้า–หลัง ใบรับรอง ผู้ออกบัตร และระยะพิมพ์ทั้งหมดแล้ว');
+  }
+
+  function handleExportDesignProfile(profile: SavedTemplateProfile) {
+    exportDesignProfileJson(profile);
+    notify('success', `ส่งออกชุดแม่แบบ "${profile.name}.json" สำเร็จ`);
+  }
+
+  async function handleImportDesignProfile(file: File) {
+    try {
+      const parsed = await parseDesignProfileJson(file);
+      if (!parsed) {
+        notify('error', 'ไฟล์ .json ไม่ใช่รูปแบบแม่แบบบัตร อสส. ที่ถูกต้อง');
+        return;
+      }
+      setSavedProfiles((prev) => [parsed, ...prev]);
+      handleLoadTemplateProfile(parsed);
+      setLastDesignSavedAt(new Date().toISOString());
+      notify('success', `นำเข้าและใช้งานแม่แบบ "${parsed.name}" สำเร็จ`);
+    } catch {
+      notify('error', 'ไม่สามารถอ่านไฟล์ชุดแม่แบบ .json ได้');
+    }
+  }
+
+  function handleSaveToDraftVault(title?: string) {
+    const cleanTitle =
+      title?.trim() || draft.fullName.trim() || `แบบร่าง ${draftVault.length + 1}`;
+    const item: SavedFormDraft = {
+      id: crypto.randomUUID(),
+      title: cleanTitle,
+      savedAt: new Date().toISOString(),
+      card: { ...draft },
+    };
+    setDraftVault((prev) => [item, ...prev.slice(0, 29)]);
+    notify('success', `เก็บข้อมูลร่าง "${cleanTitle}" ไว้ในคลังร่างแล้ว`);
+  }
+
+  function handleLoadFromDraftVault(item: SavedFormDraft) {
+    setDraft({ ...item.card });
+    setActiveTab('studio');
+    notify('info', `โหลดข้อมูลร่าง "${item.title}" ขึ้นแบบฟอร์มแล้ว`);
+  }
+
+  function handleDeleteFromDraftVault(id: string) {
+    setDraftVault((prev) => prev.filter((d) => d.id !== id));
+    notify('info', 'ลบข้อมูลร่างออกจากคลังแล้ว');
+  }
+
+  function handleSaveRememberedDefaults() {
+    const nextDefaults: RememberedDefaults = {
+      affiliation: draft.affiliation.trim() || undefined,
+      position: draft.position.trim() || undefined,
+      district: draft.district?.trim() || undefined,
+      issuingOffice: draft.issuingOffice.trim() || undefined,
+      issuerName: draft.issuerName.trim() || undefined,
+      issuerPosition: draft.issuerPosition.trim() || undefined,
+    };
+    setRememberedDefaults(nextDefaults);
+    notify('success', 'จดจำค่าสังกัด ตำแหน่ง เขต และผู้ออกบัตรสำหรับฟอร์มถัดไปแล้ว');
+  }
+
+  function handleApplyRememberedDefaults() {
+    setDraft((prev) => ({
+      ...prev,
+      affiliation: rememberedDefaults.affiliation || prev.affiliation,
+      position: rememberedDefaults.position || prev.position,
+      district: rememberedDefaults.district || prev.district,
+      issuingOffice: rememberedDefaults.issuingOffice || prev.issuingOffice,
+      issuerName: rememberedDefaults.issuerName || prev.issuerName,
+      issuerPosition: rememberedDefaults.issuerPosition || prev.issuerPosition,
+    }));
+    notify('success', 'เติมค่าหน่วยงานและสังกัดที่จำไว้อัตโนมัติแล้ว');
+  }
+
+  function handleExportFullSystem() {
+    exportFullSystemJson({
+      cards,
+      settings,
+      savedProfiles,
+      draftVault,
+      rememberedDefaults,
+    });
+    notify('success', 'ส่งออกไฟล์สำรองข้อมูล + การออกแบบทั้งระบบ (.json) แล้ว');
+  }
+
+  async function handleImportFullSystem(file: File) {
+    try {
+      const bundle = await parseFullSystemJson(file);
+      if (!bundle) {
+        notify('error', 'ไฟล์ .json ไม่ใช่ไฟล์สำรองทั้งระบบ (bma-oss-full-system)');
+        return;
+      }
+      setCards(bundle.cards);
+      if (bundle.settings) setSettings(bundle.settings);
+      if (Array.isArray(bundle.savedProfiles)) setSavedProfiles(bundle.savedProfiles);
+      if (Array.isArray(bundle.draftVault)) setDraftVault(bundle.draftVault);
+      if (bundle.rememberedDefaults) setRememberedDefaults(bundle.rememberedDefaults);
+      if (bundle.cards[0]) {
+        setDraft(bundle.cards[0]);
+        setSelectedIds(bundle.cards.slice(0, 5).map((c) => c.id));
+      }
+      setHasUnsavedDesignChanges(false);
+      setLastDesignSavedAt(new Date().toISOString());
+      notify(
+        'success',
+        `กู้คืนระบบทั้งหมดสำเร็จ (${bundle.cards.length} บัตร, ${bundle.savedProfiles?.length ?? 0} แม่แบบ)`,
+      );
+    } catch {
+      notify('error', 'ไม่สามารถนำเข้าไฟล์สำรองทั้งระบบได้');
+    }
+  }
+
+  const shortcutSaveRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    shortcutSaveRef.current = () => {
+      if (activeTab === 'designer') {
+        handleSaveAllDesign();
+      } else if (activeTab === 'studio') {
+        if (draft.fullName.trim()) {
+          handleSaveDraft(false);
+        } else {
+          handleSaveToDraftVault();
+        }
+      } else {
+        saveSettings(settings);
+        notify('success', 'บันทึกการตั้งค่าล่าสุดเรียบร้อยแล้ว');
+      }
+    };
+  });
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        shortcutSaveRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   function handleAutoFixDraftAndTemplate() {
     const cardRes = autoFixCardTypography(draft);
@@ -628,7 +1023,7 @@ export function App() {
       setDraft(cardRes.card);
     }
     if (tplRes.changedFields.length > 0) {
-      setSettings((prev) => ({
+      updateSettingsWithHistory((prev) => ({
         ...prev,
         issuingOffice: tplRes.template.frontSubDepartment || prev.issuingOffice,
         template: tplRes.template,
@@ -643,7 +1038,7 @@ export function App() {
       notify('success', 'ข้อความในแม่แบบทั้งหมดถูกต้องครบถ้วนแล้ว');
       return;
     }
-    setSettings((prev) => ({
+    updateSettingsWithHistory((prev) => ({
       ...prev,
       issuingOffice: tplRes.template.frontSubDepartment || prev.issuingOffice,
       template: tplRes.template,
@@ -688,6 +1083,18 @@ export function App() {
           </div>
 
           <div className="header-actions">
+            <span
+              className={`header-autosave-pill ${hasUnsavedDesignChanges ? 'unsaved' : ''}`}
+              title={
+                hasUnsavedDesignChanges
+                  ? 'มีการแก้ไขแม่แบบที่ยังไม่ได้กดบันทึกทับ'
+                  : 'บันทึกข้อมูลแบบร่างและฐานข้อมูลในเครื่องอัตโนมัติ'
+              }
+            >
+              <CheckCircle2 size={12} />
+              <span>{hasUnsavedDesignChanges ? 'รอกดบันทึกแม่แบบ' : 'บันทึกอัตโนมัติแล้ว'}</span>
+            </span>
+
             <button
               type="button"
               className="issuer-chip"
@@ -702,7 +1109,7 @@ export function App() {
               type="button"
               className="btn btn-header-ghost btn-hide-label-xs"
               onClick={() => {
-                setDraft(createBlankCard());
+                setDraft(buildBlankCardWithDefaults());
                 setActiveTab('studio');
               }}
             >
@@ -728,52 +1135,210 @@ export function App() {
         </div>
       </header>
 
-      {/* SUB-HEADER WORKSPACE NAV */}
-      <div className="workspace-subbar no-print">
-        <div className="workspace-subbar-inner">
-          <nav className="nav-tabs" aria-label="เมนูหลัก">
+      {/* MOBILE SEQUENCED WORKFLOW BAR (< 1024px) */}
+      <div className="mobile-nav-shell no-print">
+        <div className="mobile-step-strip" role="navigation" aria-label="ลำดับเมนูหลัก">
+          {WORKSPACE_STEPS.map((step) => (
             <button
+              key={step.id}
               type="button"
-              className={`nav-tab ${activeTab === 'studio' ? 'active' : ''}`}
-              onClick={() => setActiveTab('studio')}
+              className={`mobile-step-btn ${activeTab === step.id ? 'active' : ''}`}
+              onClick={() => {
+                setActiveTab(step.id);
+                setMobileDrawerOpen(false);
+              }}
             >
-              <IdCard size={15} /> สตูดิโอออกบัตร & ตัวอย่างสด
+              <span className="mobile-step-num">{step.num}</span>
+              <span>{step.shortTitle}</span>
+              {step.id === 'registry' && <span>({cards.length})</span>}
             </button>
-            <button
-              type="button"
-              className={`nav-tab ${activeTab === 'designer' ? 'active' : ''}`}
-              onClick={() => setActiveTab('designer')}
-            >
-              <Palette size={15} /> ออกแบบหน้า-หลังบัตร
-            </button>
-            <button
-              type="button"
-              className={`nav-tab ${activeTab === 'registry' ? 'active' : ''}`}
-              onClick={() => setActiveTab('registry')}
-            >
-              <ClipboardList size={15} /> ทะเบียนบัตร อสส.
-              <span className="nav-tab-pill">{cards.length}</span>
-            </button>
-            <button
-              type="button"
-              className={`nav-tab ${activeTab === 'batch' ? 'active' : ''}`}
-              onClick={() => setActiveTab('batch')}
-            >
-              <FileSpreadsheet size={15} /> นำเข้า / ส่งออก Excel
-            </button>
-            <button
-              type="button"
-              className={`nav-tab ${activeTab === 'settings' ? 'active' : ''}`}
-              onClick={() => setActiveTab('settings')}
-            >
-              <Settings size={15} /> ตั้งค่า & ความปลอดภัยข้อมูล
-            </button>
-          </nav>
+          ))}
         </div>
+        <button
+          type="button"
+          className="mobile-tools-toggle"
+          onClick={() => setMobileDrawerOpen((v) => !v)}
+          aria-expanded={mobileDrawerOpen}
+        >
+          <span>
+            เครื่องมือด่วน คลังร่าง ({draftVault.length}) & สำรองข้อมูล
+          </span>
+          {mobileDrawerOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+        </button>
       </div>
 
-      {/* MAIN CONTENT */}
-      <main className="app-main no-print">
+      {/* HIDDEN FULL SYSTEM RESTORE INPUT */}
+      <input
+        ref={systemImportInputRef}
+        type="file"
+        accept=".json"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) void handleImportFullSystem(file);
+          e.target.value = '';
+        }}
+      />
+
+      {/* LEFT SIDEBAR + WORKSPACE MAIN SHELL */}
+      <div className="app-layout no-print">
+        <aside
+          className={`app-sidebar ${mobileDrawerOpen ? 'mobile-open' : ''}`}
+          aria-label="แถบเมนูด้านซ้ายและเครื่องมือด่วน"
+        >
+          {/* 1. Sequenced Workflow Steps 01 → 05 */}
+          <div className="sidebar-card">
+            <div className="sidebar-section-title">
+              <span>ลำดับขั้นตอนการทำงาน</span>
+              <span>01 → 05</span>
+            </div>
+            <nav className="sidebar-steps" aria-label="เมนูหลักเรียงตามลำดับ">
+              {WORKSPACE_STEPS.map((step) => {
+                const iconMap: Record<WorkspaceTab, React.ReactNode> = {
+                  studio: <IdCard size={13} />,
+                  designer: <Palette size={13} />,
+                  registry: <ClipboardList size={13} />,
+                  batch: <FileSpreadsheet size={13} />,
+                  settings: <Settings size={13} />,
+                };
+                const pillValue =
+                  step.id === 'registry'
+                    ? cards.length
+                    : step.id === 'studio' && draftVault.length > 0
+                      ? `${draftVault.length} ร่าง`
+                      : step.id === 'designer' && hasUnsavedDesignChanges
+                        ? 'แก้ไข'
+                        : null;
+
+                return (
+                  <button
+                    key={step.id}
+                    type="button"
+                    className={`sidebar-step-btn ${activeTab === step.id ? 'active' : ''}`}
+                    onClick={() => {
+                      setActiveTab(step.id);
+                      setMobileDrawerOpen(false);
+                    }}
+                  >
+                    <span className="sidebar-step-num">{step.num}</span>
+                    <div className="sidebar-step-text">
+                      <span
+                        className="sidebar-step-title"
+                        style={{ display: 'flex', alignItems: 'center', gap: 5 }}
+                      >
+                        {iconMap[step.id]}
+                        <span>{step.title}</span>
+                      </span>
+                      <span className="sidebar-step-sub">{step.subtitle}</span>
+                    </div>
+                    {pillValue !== null && <span className="sidebar-step-pill">{pillValue}</span>}
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+
+          {/* 2. Cleanly Separated Quick Utilities & Data Storage Tools */}
+          <div className="sidebar-card">
+            <div className="sidebar-section-title">
+              <span>เครื่องมือด่วน & สำรองข้อมูล</span>
+            </div>
+            <div className="sidebar-tools-list">
+              <button
+                type="button"
+                className="sidebar-tool-btn"
+                onClick={() => {
+                  setDraft(buildBlankCardWithDefaults());
+                  setActiveTab('studio');
+                  setMobileDrawerOpen(false);
+                }}
+              >
+                <Plus size={14} color="var(--brand-primary)" />
+                <span>เพิ่มบัตรใหม่ (เติมค่าจำประจำ)</span>
+              </button>
+              <button
+                type="button"
+                className="sidebar-tool-btn"
+                onClick={() => {
+                  handleSaveToDraftVault();
+                  setMobileDrawerOpen(false);
+                }}
+              >
+                <Archive size={14} color="#1d4ed8" />
+                <span>เก็บร่างปัจจุบัน ({draftVault.length})</span>
+              </button>
+              <button
+                type="button"
+                className="sidebar-tool-btn"
+                disabled={selectedCards.length === 0}
+                onClick={() => {
+                  triggerPrintCards(selectedCards);
+                  setMobileDrawerOpen(false);
+                }}
+              >
+                <Printer size={14} color="#b45309" />
+                <span>พิมพ์บัตรที่เลือก ({selectedCards.length})</span>
+              </button>
+              <button
+                type="button"
+                className="sidebar-tool-btn"
+                onClick={() => {
+                  handleExportFullSystem();
+                  setMobileDrawerOpen(false);
+                }}
+              >
+                <Download size={14} color="var(--brand-primary)" />
+                <span>สำรองข้อมูล + ออกแบบ (.json)</span>
+              </button>
+              <button
+                type="button"
+                className="sidebar-tool-btn"
+                onClick={() => {
+                  systemImportInputRef.current?.click();
+                  setMobileDrawerOpen(false);
+                }}
+              >
+                <Upload size={14} color="var(--ink-body)" />
+                <span>กู้คืนทั้งระบบ (.json)</span>
+              </button>
+            </div>
+          </div>
+
+          {/* 3. Active Template & Design Save Status */}
+          <div className="sidebar-card">
+            <div className="sidebar-section-title">
+              <span>แม่แบบที่ใช้งาน & สถานะบันทึก</span>
+            </div>
+            <div className="sidebar-status-box">
+              <div>
+                ชุดแม่แบบ:{' '}
+                <strong>
+                  {savedProfiles.find((p) => p.id === activeProfileId)?.name || 'ปรับแต่งอิสระปัจจุบัน'}
+                </strong>
+              </div>
+              <div style={{ color: hasUnsavedDesignChanges ? '#b45309' : '#15803d', fontWeight: 600 }}>
+                {hasUnsavedDesignChanges ? '● มีการแก้ไขแบบ (รอกดบันทึก)' : '✓ บันทึกการออกแบบล่าสุดแล้ว'}
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
+                ทะเบียน: {cards.length} บัตร · คลังร่าง: {draftVault.length} ใบ
+              </div>
+              <button
+                type="button"
+                className="sidebar-tool-btn accent"
+                onClick={() => {
+                  handleSaveAllDesign();
+                  setMobileDrawerOpen(false);
+                }}
+              >
+                <Save size={13} />
+                <span>บันทึกการออกแบบทั้งหมด</span>
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        {/* MAIN CONTENT */}
+        <main className="app-main">
         {/* Mobile Issuer Quick Access Bar */}
         <div className="mobile-issuer-bar">
           <div style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -874,12 +1439,19 @@ export function App() {
             selectedIds={validSelectedIds}
             settings={settings}
             isEditingExisting={isEditingExisting}
+            draftVault={draftVault}
+            rememberedDefaults={rememberedDefaults}
             onDraftChange={setDraft}
             onSelectExistingCard={(card) => {
               setDraft({ ...card });
               notify('info', `เปลี่ยนมาแสดงข้อมูลของ "${card.fullName}" แล้ว`);
             }}
             onSaveCard={handleSaveDraft}
+            onSaveToDraftVault={handleSaveToDraftVault}
+            onLoadFromDraftVault={handleLoadFromDraftVault}
+            onDeleteFromDraftVault={handleDeleteFromDraftVault}
+            onSaveRememberedDefaults={handleSaveRememberedDefaults}
+            onApplyRememberedDefaults={handleApplyRememberedDefaults}
             onResetForm={handleResetForm}
             onLoadDemoOne={handleLoadDemoOne}
             onGenerateNextNumber={handleGenerateNextNumberForDraft}
@@ -905,9 +1477,13 @@ export function App() {
             allCards={cards}
             settings={settings}
             savedProfiles={savedProfiles}
+            activeProfileId={activeProfileId}
+            hasUnsavedDesignChanges={hasUnsavedDesignChanges}
+            lastDesignSavedAt={lastDesignSavedAt}
+            canUndoDesign={designHistory.length > 0}
             onSelectPreviewCard={(card) => setDraft({ ...card })}
             onUpdateTemplate={(nextTpl) =>
-              setSettings((prev) => ({
+              updateSettingsWithHistory((prev) => ({
                 ...prev,
                 issuingOffice: nextTpl.frontSubDepartment || prev.issuingOffice,
                 template: nextTpl,
@@ -915,11 +1491,17 @@ export function App() {
             }
             onApplyPreset={handleApplyPreset}
             onSaveProfile={handleSaveTemplateProfile}
+            onUpdateProfile={handleUpdateTemplateProfile}
+            onDuplicateProfile={handleDuplicateTemplateProfile}
             onLoadProfile={handleLoadTemplateProfile}
             onDeleteProfile={handleDeleteTemplateProfile}
+            onSaveAllDesign={handleSaveAllDesign}
+            onUndoDesign={handleUndoDesign}
+            onExportDesignProfile={handleExportDesignProfile}
+            onImportDesignProfile={(file) => void handleImportDesignProfile(file)}
             onAutoFixTemplate={handleAutoFixTemplateOnly}
             onResetTemplate={() => {
-              setSettings((prev) => ({
+              updateSettingsWithHistory((prev) => ({
                 ...prev,
                 template: DEFAULT_TEMPLATE_CONFIG,
               }));
@@ -1002,17 +1584,22 @@ export function App() {
           <SettingsWorkspace
             settings={settings}
             storageStats={storageStats}
-            onUpdateSettings={setSettings}
+            savedProfilesCount={savedProfiles.length}
+            draftVaultCount={draftVault.length}
+            onUpdateSettings={(next) => updateSettingsWithHistory(() => next)}
             onOpenIssuerSignature={() => setSignatureTarget('issuer')}
             onManualBackup={() => {
               exportBackupJson(cards);
               notify('success', `ดาวน์โหลดไฟล์สำรองข้อมูล ${cards.length} รายการแล้ว`);
             }}
+            onExportFullSystem={handleExportFullSystem}
+            onImportFullSystem={(file) => void handleImportFullSystem(file)}
             onClearAllCards={handleClearAllCards}
             onNotify={notify}
           />
         )}
-      </main>
+        </main>
+      </div>
 
       {/* PRINT-ONLY A4 SHEETS */}
       <BatchPrintSheets cards={effectivePrintCards} settings={settings} />

@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Sliders,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import {
@@ -22,9 +23,13 @@ import type { AppSettings, CutGuideStyle, PrintLayoutMode, StorageStats } from '
 interface SettingsWorkspaceProps {
   settings: AppSettings;
   storageStats: StorageStats;
+  savedProfilesCount?: number;
+  draftVaultCount?: number;
   onUpdateSettings: (next: AppSettings) => void;
   onOpenIssuerSignature: () => void;
   onManualBackup: () => void;
+  onExportFullSystem?: () => void;
+  onImportFullSystem?: (file: File) => void;
   onClearAllCards: () => void;
   onNotify: (type: 'success' | 'info' | 'warning' | 'error', message: string) => void;
 }
@@ -32,13 +37,18 @@ interface SettingsWorkspaceProps {
 export function SettingsWorkspace({
   settings,
   storageStats,
+  savedProfilesCount = 0,
+  draftVaultCount = 0,
   onUpdateSettings,
   onOpenIssuerSignature,
   onManualBackup,
+  onExportFullSystem,
+  onImportFullSystem,
   onClearAllCards,
   onNotify,
 }: SettingsWorkspaceProps) {
   const logoInputRef = useRef<HTMLInputElement | null>(null);
+  const systemImportRef = useRef<HTMLInputElement | null>(null);
   const [posDropdownOpen, setPosDropdownOpen] = useState(false);
 
   function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -531,17 +541,53 @@ export function SettingsWorkspace({
               บันทึกล่าสุด:{' '}
               {storageStats.lastSavedAt
                 ? new Date(storageStats.lastSavedAt).toLocaleString('th-TH')
-                : 'อัปเดตอัตโนมัติ'}
+                : 'อัปเดตอัตโนมัติ'}{' '}
+              · แม่แบบ {savedProfilesCount} ชุด · ข้อมูลร่าง {draftVaultCount} รายการ
             </div>
 
-            <button
-              type="button"
-              className="btn btn-soft"
-              disabled={storageStats.cardCount === 0}
-              onClick={onManualBackup}
-            >
-              <Download size={15} /> ดาวน์โหลดไฟล์สำรองข้อมูลทั้งหมด (JSON)
-            </button>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-soft"
+                disabled={storageStats.cardCount === 0}
+                onClick={onManualBackup}
+              >
+                <Download size={15} /> ดาวน์โหลดสำรองรายชื่อบัตร (JSON)
+              </button>
+
+              {onExportFullSystem && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={onExportFullSystem}
+                >
+                  <Download size={15} /> สำรองข้อมูล + การออกแบบทั้งระบบ (.json)
+                </button>
+              )}
+
+              {onImportFullSystem && (
+                <>
+                  <input
+                    ref={systemImportRef}
+                    type="file"
+                    accept=".json"
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) onImportFullSystem(file);
+                      e.target.value = '';
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => systemImportRef.current?.click()}
+                  >
+                    <Upload size={15} /> กู้คืนทั้งระบบจากไฟล์สำรอง (.json)
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         </section>
 

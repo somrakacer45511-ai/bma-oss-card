@@ -38,11 +38,57 @@ export interface TextAuditIssue {
   suggestion?: string;
 }
 
+export interface FullDesignBundle {
+  logoSrc: string;
+  issuerName: string;
+  issuerPosition: string;
+  issuingOffice: string;
+  issuerSignature: string;
+  calibration: PrintCalibration;
+}
+
 export interface SavedTemplateProfile {
   id: string;
   name: string;
   createdAt: string;
+  updatedAt?: string;
+  includesFullSetup?: boolean;
   template: CardTemplateConfig;
+  designBundle?: FullDesignBundle;
+}
+
+export interface SavedFormDraft {
+  id: string;
+  title: string;
+  savedAt: string;
+  card: VolunteerCard;
+}
+
+export interface RememberedDefaults {
+  affiliation?: string;
+  position?: string;
+  district?: string;
+  issuingOffice?: string;
+  issuerName?: string;
+  issuerPosition?: string;
+}
+
+export interface DesignExportPackage {
+  type: 'bma-oss-design-profile';
+  version: 1;
+  exportedAt: string;
+  profile: SavedTemplateProfile;
+}
+
+export interface SystemBundleBackup {
+  type: 'bma-oss-full-system';
+  version: 6;
+  exportedAt: string;
+  cards: VolunteerCard[];
+  settings?: AppSettings;
+  savedProfiles?: SavedTemplateProfile[];
+  draftVault?: SavedFormDraft[];
+  rememberedDefaults?: RememberedDefaults;
 }
 
 export interface CardTemplateConfig {

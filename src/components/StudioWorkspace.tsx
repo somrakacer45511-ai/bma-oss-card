@@ -1,5 +1,7 @@
 import {
   AlertCircle,
+  Archive,
+  Bookmark,
   CalendarPlus,
   CheckCircle2,
   ChevronDown,
@@ -10,6 +12,7 @@ import {
   CreditCard,
   Download,
   FileCheck,
+  FolderOpen,
   ImagePlus,
   LayoutGrid,
   Maximize2,
@@ -37,6 +40,8 @@ import type {
   CardSideFocus,
   CardTemplateConfig,
   PreviewMode,
+  RememberedDefaults,
+  SavedFormDraft,
   VolunteerCard,
 } from '../types/card';
 import {
@@ -61,9 +66,16 @@ interface StudioWorkspaceProps {
   selectedIds: string[];
   settings: AppSettings;
   isEditingExisting: boolean;
+  draftVault: SavedFormDraft[];
+  rememberedDefaults: RememberedDefaults;
   onDraftChange: (next: VolunteerCard) => void;
   onSelectExistingCard: (card: VolunteerCard) => void;
   onSaveCard: (asNew?: boolean) => void;
+  onSaveToDraftVault: (title?: string) => void;
+  onLoadFromDraftVault: (item: SavedFormDraft) => void;
+  onDeleteFromDraftVault: (id: string) => void;
+  onSaveRememberedDefaults: () => void;
+  onApplyRememberedDefaults: () => void;
   onResetForm: () => void;
   onLoadDemoOne: () => void;
   onGenerateNextNumber: () => void;
@@ -91,9 +103,16 @@ export function StudioWorkspace({
   selectedIds,
   settings,
   isEditingExisting,
+  draftVault,
+  rememberedDefaults,
   onDraftChange,
   onSelectExistingCard,
   onSaveCard,
+  onSaveToDraftVault,
+  onLoadFromDraftVault,
+  onDeleteFromDraftVault,
+  onSaveRememberedDefaults,
+  onApplyRememberedDefaults,
   onResetForm,
   onLoadDemoOne,
   onGenerateNextNumber,
@@ -121,6 +140,8 @@ export function StudioWorkspace({
   const [auditExpanded, setAuditExpanded] = useState(false);
   const [positionDropdownOpen, setPositionDropdownOpen] = useState(false);
   const [showExtraFields, setShowExtraFields] = useState(false);
+  const [vaultOpen, setVaultOpen] = useState(false);
+  const [draftTitleInput, setDraftTitleInput] = useState('');
 
   useEffect(() => {
     if (previewMode !== 'a4sheet' || !a4ViewportRef.current) return;
@@ -208,6 +229,24 @@ export function StudioWorkspace({
   const hasIssuerName = Boolean((draft.issuerName || settings.issuerName).trim());
   const tpl = settings.template;
 
+  const readinessStepsCompleted = [
+    Boolean(draft.fullName.trim()),
+    Boolean(draft.cardNumber.trim()),
+    citizenCheck.isComplete && citizenCheck.isValid,
+    Boolean(draft.photo),
+    hasIssuerName,
+  ].filter(Boolean).length;
+  const readinessPercent = readinessStepsCompleted * 20;
+
+  const hasRememberedDefaults = Boolean(
+    rememberedDefaults.affiliation ||
+      rememberedDefaults.position ||
+      rememberedDefaults.district ||
+      rememberedDefaults.issuingOffice ||
+      rememberedDefaults.issuerName ||
+      rememberedDefaults.issuerPosition,
+  );
+
   const auditIssues = useMemo(() => auditCardText(draft, settings), [draft, settings]);
   const auditErrorsCount = auditIssues.filter((i) => i.severity === 'error').length;
   const auditClass =
@@ -223,10 +262,18 @@ export function StudioWorkspace({
               {isEditingExisting ? 'แก้ไขข้อมูลบัตร อสส.' : 'บันทึกข้อมูลบัตร อสส. ใหม่'}
             </h2>
             <p className="panel-subtitle">
-              กรอกข้อมูลแล้วดูตัวอย่างบัตรและใบรับรองจริงได้ทันที
+              จัดกลุ่มขั้นตอนกรอกข้อมูล พร้อมบันทึกข้อมูลร่างอัตโนมัติในเครื่อง
             </p>
           </div>
-          <div style={{ display: 'flex', gap: 6 }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className={`btn btn-sm ${vaultOpen ? 'btn-primary' : 'btn-soft'}`}
+              onClick={() => setVaultOpen((v) => !v)}
+              title="เปิดคลังข้อมูลร่างที่บันทึกเก็บไว้"
+            >
+              <FolderOpen size={13} /> คลังร่าง ({draftVault.length})
+            </button>
             <button
               type="button"
               className="btn btn-gold btn-sm"
@@ -309,12 +356,112 @@ export function StudioWorkspace({
         )}
 
         <div className="panel-body form-stack">
-          {/* Document Readiness Checklist Strip */}
-          <div className="readiness-strip" aria-label="ความครบถ้วนของเอกสาร">
-            <span className={`readiness-pill ${draft.fullName.trim() ? 'ok' : 'missing'}`}>
-              {draft.fullName.trim() ? <CheckCircle2 size={11} /> : <Circle size={11} />}
-              ชื่อ-สกุล
-            </span>
+          {/* Collapsible Saved Form Draft Vault */}
+          {vaultOpen && (
+            <div className="draft-vault-card" aria-label="คลังข้อมูลร่างที่บันทึกไว้">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ fontSize: 12.5, fontWeight: 700, color: '#1e3a8a', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <Archive size={14} /> คลังข้อมูลร่างที่ยังกรอกไม่เสร็จ ({draftVault.length})
+                </div>
+                <span style={{ fontSize: 11, color: '#475569' }}>
+                  เก็บแยกจากทะเบียนจริงเพื่อกลับมากรอกต่อภายหลัง
+                </span>
+              </div>
+
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <input
+                  type="text"
+                  className="input-control"
+                  style={{ flex: 1, minWidth: 160, height: 32, fontSize: 12.5 }}
+                  value={draftTitleInput}
+                  onChange={(e) => setDraftTitleInput(e.target.value)}
+                  placeholder={draft.fullName ? `ชื่อร่าง: ${draft.fullName}` : 'ตั้งชื่อร่าง (ไม่ใส่จะใช้ชื่อผู้ถือบัตร)'}
+                  aria-label="ตั้งชื่อข้อมูลร่าง"
+                />
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    onSaveToDraftVault(draftTitleInput.trim() || undefined);
+                    setDraftTitleInput('');
+                  }}
+                >
+                  <Bookmark size={13} /> เก็บร่างนี้ไว้ก่อน
+                </button>
+              </div>
+
+              {draftVault.length === 0 ? (
+                <div style={{ fontSize: 12, color: '#64748b', padding: '6px 2px' }}>
+                  ยังไม่มีข้อมูลร่างที่เก็บไว้ กด “เก็บร่างนี้ไว้ก่อน” เพื่อพักรายการระหว่างรอยืนยันข้อมูลหรือรูปถ่าย
+                </div>
+              ) : (
+                <div className="draft-vault-list">
+                  {draftVault.map((item) => (
+                    <div key={item.id} className="draft-vault-item">
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--ink-strong)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {item.title}
+                        </div>
+                        <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
+                          {item.card.cardNumber || 'ยังไม่ระบุเลขบัตร'} · บันทึก{' '}
+                          {new Date(item.savedAt).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })}
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          className="btn btn-soft btn-sm"
+                          onClick={() => onLoadFromDraftVault(item)}
+                        >
+                          เปิดกรอกต่อ
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-danger-outline btn-sm"
+                          onClick={() => onDeleteFromDraftVault(item.id)}
+                          aria-label={`ลบร่าง ${item.title}`}
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* GROUP 1: Readiness, Spelling Guard & Portrait Photo */}
+          <div className="studio-group-box">
+            <div className="group-box-header">
+              <div className="group-box-title-wrap">
+                <span className="group-box-num">1</span>
+                <div>
+                  <div className="group-box-title">รูปถ่าย & ความพร้อมเอกสารก่อนพิมพ์</div>
+                  <div className="group-box-sub">ตรวจสอบคำสะกดอัตโนมัติ อัปโหลดรูป และดูเปอร์เซ็นต์ความสมบูรณ์</div>
+                </div>
+              </div>
+              <span style={{ fontSize: 12, fontWeight: 700, color: readinessPercent === 100 ? '#15803d' : '#095236' }}>
+                {readinessPercent}%
+              </span>
+            </div>
+
+            <div className="readiness-progress-wrap">
+              <div className="readiness-progress-head">
+                <span>ความพร้อมข้อมูลสำคัญ ({readinessStepsCompleted}/5 รายการ)</span>
+                <span>{readinessPercent === 100 ? 'พร้อมพิมพ์บัตร & ใบรับรอง ✓' : `เหลืออีก ${5 - readinessStepsCompleted} รายการ`}</span>
+              </div>
+              <div className="readiness-progress-track">
+                <div className="readiness-progress-fill" style={{ width: `${readinessPercent}%` }} />
+              </div>
+            </div>
+
+            {/* Document Readiness Checklist Strip */}
+            <div className="readiness-strip" aria-label="ความครบถ้วนของเอกสาร">
+              <span className={`readiness-pill ${draft.fullName.trim() ? 'ok' : 'missing'}`}>
+                {draft.fullName.trim() ? <CheckCircle2 size={11} /> : <Circle size={11} />}
+                ชื่อ-สกุล
+              </span>
             <span
               className={`readiness-pill ${draft.cardNumber.trim() ? 'ok' : 'missing'}`}
               onClick={!draft.cardNumber.trim() ? onGenerateNextNumber : undefined}
@@ -474,9 +621,51 @@ export function StudioWorkspace({
               <span className="field-hint">ปรับสัดส่วนอัตโนมัติสำหรับพิมพ์คมชัด 300 DPI</span>
             </div>
           </div>
+          </div>
 
-          {/* Form Grid */}
-          <div className="form-grid-2">
+          {/* GROUP 2: Primary Identity, Agency & Card Dates */}
+          <div className="studio-group-box">
+            <div className="group-box-header">
+              <div className="group-box-title-wrap">
+                <span className="group-box-num">2</span>
+                <div>
+                  <div className="group-box-title">ข้อมูลบัตร, อาสาสมัคร & อายุบัตร</div>
+                  <div className="group-box-sub">กรอกเลขที่บัตร เลขประจำตัว ชื่อ-สกุล และสังกัด</div>
+                </div>
+              </div>
+            </div>
+
+            <div className="remember-defaults-bar" aria-label="ตัวช่วยจำค่าที่กรอกประจำ">
+              <span style={{ fontWeight: 600 }}>
+                {hasRememberedDefaults
+                  ? `ค่าจำประจำ: ${rememberedDefaults.affiliation || rememberedDefaults.district || rememberedDefaults.position || 'ตั้งค่าแล้ว'}`
+                  : 'ยังไม่ได้ตั้งค่าประจำสำหรับเติมฟอร์มด่วน'}
+              </span>
+              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ height: 26, fontSize: 11.5, padding: '0 8px' }}
+                  onClick={onSaveRememberedDefaults}
+                  title="จดจำ สังกัด, ตำแหน่ง, เขต และผู้ออกบัตรจากฟอร์มนี้ไว้ใช้รอบหน้า"
+                >
+                  จำค่าประจำจากฟอร์มนี้
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-soft btn-sm"
+                  style={{ height: 26, fontSize: 11.5, padding: '0 8px' }}
+                  disabled={!hasRememberedDefaults}
+                  onClick={onApplyRememberedDefaults}
+                  title="เติม สังกัด, ตำแหน่ง, เขต และผู้ออกบัตรที่จำไว้อัตโนมัติ"
+                >
+                  เติมค่าที่จำไว้
+                </button>
+              </div>
+            </div>
+
+            {/* Form Grid */}
+            <div className="form-grid-2">
             {/* Card Number */}
             <div className="field-group">
               <div className="field-label-row">
@@ -706,18 +895,27 @@ export function StudioWorkspace({
               </div>
             </div>
           </div>
+          </div>
 
-          {/* Expandable Per-Card Overrides & Extra Metadata */}
-          <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 8 }}>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              style={{ width: '100%', justifyContent: 'space-between', padding: '0 8px' }}
-              onClick={() => setShowExtraFields((v) => !v)}
-            >
-              <span>รายละเอียดเพิ่มเติม / กำหนดค่าเฉพาะบัตรใบนี้</span>
-              {showExtraFields ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-            </button>
+          {/* GROUP 3: Expandable Per-Card Overrides & Extra Metadata */}
+          <div className="studio-group-box">
+            <div className="group-box-header" style={{ paddingBottom: showExtraFields ? 8 : 0, borderBottom: showExtraFields ? '1px solid var(--border-subtle)' : 'none' }}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                style={{ width: '100%', justifyContent: 'space-between', padding: '0 2px', height: 'auto' }}
+                onClick={() => setShowExtraFields((v) => !v)}
+              >
+                <span className="group-box-title-wrap">
+                  <span className="group-box-num">3</span>
+                  <span style={{ textAlign: 'left' }}>
+                    <div className="group-box-title">รายละเอียดเพิ่มเติม / กำหนดค่าเฉพาะบัตรใบนี้</div>
+                    <div className="group-box-sub">ตำแหน่ง เขตพื้นที่ เบอร์โทร ผู้ออกบัตรเฉพาะใบ และหมายเหตุ</div>
+                  </span>
+                </span>
+                {showExtraFields ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+              </button>
+            </div>
 
             {showExtraFields && (
               <div className="form-grid-2" style={{ marginTop: 10 }}>
@@ -872,6 +1070,14 @@ export function StudioWorkspace({
 
         {/* Always-Visible Sticky Save Footer */}
         <div className="sticky-save-bar">
+          <button
+            type="button"
+            className="btn btn-secondary btn-lg"
+            onClick={() => onSaveToDraftVault(draftTitleInput.trim() || undefined)}
+            title="บันทึกพักข้อมูลฟอร์มนี้ไว้ในคลังร่าง (ยังไม่ลงทะเบียน)"
+          >
+            <Archive size={15} /> เก็บเป็นร่าง
+          </button>
           <button
             type="button"
             className="btn btn-primary btn-lg"

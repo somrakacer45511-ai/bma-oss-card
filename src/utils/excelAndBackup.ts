@@ -383,3 +383,77 @@ export function exportBackupJson(cards: VolunteerCard[]): void {
   link.click();
   URL.revokeObjectURL(url);
 }
+
+export function exportDesignProfileJson(profile: import('../types/card').SavedTemplateProfile): void {
+  const payload: import('../types/card').DesignExportPackage = {
+    type: 'bma-oss-design-profile',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    profile,
+  };
+  const safeName = profile.name.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'template';
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `แม่แบบบัตร-${safeName}.json`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+export async function parseDesignProfileJson(
+  file: File,
+): Promise<import('../types/card').SavedTemplateProfile | null> {
+  const text = await file.text();
+  const parsed = JSON.parse(text) as Record<string, unknown>;
+  const candidate =
+    parsed?.type === 'bma-oss-design-profile' && parsed.profile && typeof parsed.profile === 'object'
+      ? (parsed.profile as Record<string, unknown>)
+      : parsed;
+
+  if (!candidate || typeof candidate.name !== 'string' || !candidate.template || typeof candidate.template !== 'object') {
+    return null;
+  }
+
+  return {
+    id: crypto.randomUUID(),
+    name: candidate.name,
+    createdAt: String(candidate.createdAt || new Date().toISOString()),
+    updatedAt: new Date().toISOString(),
+    includesFullSetup: Boolean(candidate.designBundle),
+    template: candidate.template as import('../types/card').CardTemplateConfig,
+    designBundle: candidate.designBundle as import('../types/card').FullDesignBundle | undefined,
+  };
+}
+
+export function exportFullSystemJson(
+  bundle: Omit<import('../types/card').SystemBundleBackup, 'type' | 'version' | 'exportedAt'>,
+): void {
+  const payload: import('../types/card').SystemBundleBackup = {
+    type: 'bma-oss-full-system',
+    version: 6,
+    exportedAt: new Date().toISOString(),
+    ...bundle,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `bma-oss-full-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+export async function parseFullSystemJson(
+  file: File,
+): Promise<import('../types/card').SystemBundleBackup | null> {
+  const text = await file.text();
+  const parsed = JSON.parse(text) as Record<string, unknown>;
+  if (parsed?.type === 'bma-oss-full-system' && Array.isArray(parsed.cards)) {
+    return {
+      ...(parsed as unknown as import('../types/card').SystemBundleBackup),
+      cards: (parsed.cards as Record<string, unknown>[]).map((c) => normalizeCardRecord(c)),
+    };
+  }
+  return null;
+}
