@@ -3331,3 +3331,148 @@ textarea {
   background: #fef2f2;
   color: #991b1b;
 }
+
+/* ===== 10 BANGKOK + ANIMAL ARTWORK BACKDROPS ===== */
+.app-backdrop {
+  overflow: hidden;
+}
+
+.app-backdrop-artwork {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center bottom;
+  display: block;
+  user-select: none;
+  pointer-events: none;
+}
+
+.app-backdrop-veil {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: background-color 0.25s ease;
+}
+
+.backdrop-section-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  margin-top: 4px;
+}
+
+.backdrop-art-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+  gap: 10px;
+}
+
+.backdrop-art-card {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1.5px solid var(--border-subtle, #e2e8f0);
+  border-radius: 10px;
+  padding: 6px;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  color: inherit;
+  min-width: 0;
+}
+
+.backdrop-art-card:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: var(--brand-primary, #0f766e);
+  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.08);
+}
+
+.backdrop-art-card.active {
+  border-color: #059669;
+  background: #ecfdf5;
+  box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.18);
+}
+
+.backdrop-art-card:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.backdrop-art-thumb-wrap {
+  position: relative;
+  width: 100%;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #f1f5f9;
+}
+
+.backdrop-art-thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  object-position: center bottom;
+}
+
+.backdrop-art-badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.78);
+  color: #ffffff;
+  backdrop-filter: blur(4px);
+}
+
+.backdrop-art-active-pill {
+  position: absolute;
+  bottom: 6px;
+  right: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #059669;
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(5, 150, 105, 0.35);
+}
+
+.backdrop-art-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 2px 2px;
+  min-width: 0;
+}
+
+.backdrop-art-meta strong {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary, #0f172a);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.backdrop-art-meta span {
+  font-size: 11px;
+  color: var(--text-secondary, #475569);
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+@media (max-width: 480px) {
+  .backdrop-art-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+}

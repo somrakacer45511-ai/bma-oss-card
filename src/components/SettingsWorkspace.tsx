@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import {
+  ART_BACKDROP_OPTIONS,
   DEFAULT_ISSUER_POSITION,
   DEFAULT_ISSUING_OFFICE,
   DEFAULT_LOGO_SRC,
@@ -268,22 +269,61 @@ export function SettingsWorkspace({
         {/* WEBSITE BACKDROP UX/UI SETTINGS */}
         <section className="panel-card">
           <div className="panel-header">
-            <div>
+            <div style={{ flex: 1, minWidth: 0 }}>
               <div className="panel-title-row">
                 <h2 className="panel-title">ภาพพื้นหลังหน้าเว็บ กทม. (UX / UI)</h2>
                 <span className="cat-badge edit">ธีมหน้าเว็บ</span>
               </div>
               <p className="panel-subtitle">
-                ตกแต่งพื้นหลังหน้าเว็บด้วยตรากรุงเทพฯ และภาพเส้นขอบฟ้าสถานที่สำคัญ (ไม่ติดเวลาพิมพ์ A4)
+                เลือกภาพพื้นหลังชุด กทม. &amp; สัตว์ 10 แบบ หรือลายเส้นเวกเตอร์ (ไม่ติดเวลาพิมพ์ A4)
               </p>
             </div>
-            <Sparkles size={18} color="var(--brand-primary)" />
+            <Sparkles size={18} color="var(--brand-primary)" style={{ flexShrink: 0 }} />
           </div>
 
           <div className="panel-body form-stack">
+            <div className="backdrop-section-label">
+              ชุดภาพศิลปะ กทม. &amp; สัตว์ (10 แบบ)
+            </div>
+            <div className="backdrop-art-grid">
+              {ART_BACKDROP_OPTIONS.map((opt) => {
+                const currentStyle = settings.backdropStyle || 'art-papercut';
+                const active = currentStyle === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={!canChangeBackdrop}
+                    aria-pressed={active}
+                    className={`backdrop-art-card ${active ? 'active' : ''}`}
+                    onClick={() => {
+                      onUpdateSettings({ ...settings, backdropStyle: opt.id });
+                      onNotify('info', `เปลี่ยนภาพพื้นหลังเป็น "แบบที่ ${opt.num}: ${opt.label}" แล้ว`);
+                    }}
+                  >
+                    <div className="backdrop-art-thumb-wrap">
+                      <img
+                        className="backdrop-art-thumb"
+                        src={opt.src}
+                        loading="lazy"
+                        alt={`แบบที่ ${opt.num} ${opt.label}`}
+                      />
+                      <span className="backdrop-art-badge">แบบที่ {opt.num}</span>
+                      {active && <span className="backdrop-art-active-pill">ใช้งานอยู่</span>}
+                    </div>
+                    <div className="backdrop-art-meta">
+                      <strong>{opt.label}</strong>
+                      <span>{opt.desc}</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="backdrop-section-label">รูปแบบลายเส้นเวกเตอร์ / พื้นเรียบ</div>
             <div className="backdrop-picker-grid">
               {BACKDROP_OPTIONS.map((opt) => {
-                const active = (settings.backdropStyle || 'bangkok-hybrid') === opt.id;
+                const active = (settings.backdropStyle || 'art-papercut') === opt.id;
                 return (
                   <button
                     key={opt.id}

@@ -1,5 +1,6 @@
 import type {
   AppSettings,
+  BackdropArtStyle,
   CardAccentColor,
   CardTemplateConfig,
   CertFrameColor,
@@ -222,13 +223,92 @@ export const CARD_STYLE_PRESETS: CardStylePreset[] = [
   },
 ];
 
+export const ART_BACKDROP_OPTIONS: Array<{
+  id: BackdropArtStyle;
+  num: string;
+  label: string;
+  desc: string;
+  src: string;
+}> = [
+  {
+    id: 'art-papercut',
+    num: '05',
+    label: 'กระดาษตัด 3 มิติ กทม. (ค่าเริ่มต้น)',
+    desc: 'อนุสาวรีย์ฯ · เสาชิงช้า · สัตว์ 5 ชนิด',
+    src: `${import.meta.env.BASE_URL}backgrounds/bg-05-papercut.jpg`,
+  },
+  {
+    id: 'art-lineart',
+    num: '01',
+    label: 'ลายเส้นมินิมอลเขียวมรกต–ทอง',
+    desc: 'วัดอรุณฯ · เสาชิงช้า · สะพานพระราม 8',
+    src: `${import.meta.env.BASE_URL}backgrounds/bg-01-lineart.jpg`,
+  },
+  {
+    id: 'art-watercolor',
+    num: '02',
+    label: 'สีน้ำพาสเทลริมเจ้าพระยา',
+    desc: 'วัดอรุณฯ ริมน้ำและทุ่งหญ้าอ่อนโยน',
+    src: `${import.meta.env.BASE_URL}backgrounds/bg-02-watercolor.jpg`,
+  },
+  {
+    id: 'art-kanok',
+    num: '03',
+    label: 'กรอบลายไทยกนกเขียว–ทอง',
+    desc: 'งาช้างล้อมลายกนกไทยและสัตว์เลี้ยง',
+    src: `${import.meta.env.BASE_URL}backgrounds/bg-03-kanok.jpg`,
+  },
+  {
+    id: 'art-lumphini',
+    num: '04',
+    label: 'สวนลุมพินี & ตึก กทม. ยามเช้า',
+    desc: 'Flat Vector สวนสีเขียวสดใสสบายตา',
+    src: `${import.meta.env.BASE_URL}backgrounds/bg-04-lumphini.jpg`,
+  },
+  {
+    id: 'art-benjarong',
+    num: '06',
+    label: 'ลวดลายเบญจรงค์ประยุกต์',
+    desc: 'ลายเส้นเบญจรงค์คู่ศาลาไทยและสัตว์ 5 ชนิด',
+    src: `${import.meta.env.BASE_URL}backgrounds/bg-06-benjarong.jpg`,
+  },
+  {
+    id: 'art-isometric',
+    num: '07',
+    label: 'สวนสาธารณสุข & สะพานพระราม 8',
+    desc: 'ลานสวนไทยพาสเทลริมแม่น้ำเจ้าพระยา',
+    src: `${import.meta.env.BASE_URL}backgrounds/bg-07-isometric.jpg`,
+  },
+  {
+    id: 'art-sunset',
+    num: '08',
+    label: 'เงาพระบรมมหาราชวังยามเย็น',
+    desc: 'สีทองแชมเปญอบอุ่นและเงาสัตว์สงบงาม',
+    src: `${import.meta.env.BASE_URL}backgrounds/bg-08-sunset.jpg`,
+  },
+  {
+    id: 'art-botanical',
+    num: '09',
+    label: 'พฤกษศาสตร์ศาลาว่าการ กทม.',
+    desc: 'ลายเส้นลินินดอกบัว ลั่นทม และสัตว์ 5 ชนิด',
+    src: `${import.meta.env.BASE_URL}backgrounds/bg-09-botanical.jpg`,
+  },
+  {
+    id: 'art-glassaura',
+    num: '10',
+    label: 'โมเดิร์น Glassmorphism กทม.',
+    desc: 'ทรงกลมแก้วเขียวมรกต–ทองและไอคอนสัตว์',
+    src: `${import.meta.env.BASE_URL}backgrounds/bg-10-glassaura.jpg`,
+  },
+];
+
 export const DEFAULT_SETTINGS: AppSettings = {
   logoSrc: DEFAULT_LOGO_SRC,
   issuerName: '',
   issuerPosition: DEFAULT_ISSUER_POSITION,
   issuingOffice: DEFAULT_ISSUING_OFFICE,
   issuerSignature: '',
-  backdropStyle: 'bangkok-hybrid',
+  backdropStyle: 'art-papercut',
   backdropIntensity: 'balanced',
   calibration: {
     offsetXmm: 0,

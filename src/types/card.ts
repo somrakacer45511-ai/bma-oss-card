@@ -155,7 +155,24 @@ export interface PrintCalibration {
   printLayout: PrintLayoutMode;
 }
 
-export type BackdropStyle = 'bangkok-hybrid' | 'bma-seal' | 'bangkok-skyline' | 'clean';
+export type BackdropArtStyle =
+  | 'art-papercut'
+  | 'art-lineart'
+  | 'art-watercolor'
+  | 'art-kanok'
+  | 'art-lumphini'
+  | 'art-benjarong'
+  | 'art-isometric'
+  | 'art-sunset'
+  | 'art-botanical'
+  | 'art-glassaura';
+
+export type BackdropStyle =
+  | BackdropArtStyle
+  | 'bangkok-hybrid'
+  | 'bma-seal'
+  | 'bangkok-skyline'
+  | 'clean';
 export type BackdropIntensity = 'subtle' | 'balanced' | 'rich';
 
 export interface AppSettings {

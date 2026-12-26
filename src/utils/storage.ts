@@ -28,6 +28,7 @@ const DRAFT_VAULT_KEY = 'bma-oss-draft-vault-v1';
 const REMEMBERED_DEFAULTS_KEY = 'bma-oss-remembered-defaults-v1';
 const INITIALIZED_KEY = 'bma-oss-initialized-v1';
 const LOCAL_MIRROR_KEY = 'bma-oss-cards-mirror-v1';
+const BG_V2_MIGRATED_KEY = 'bma-oss-bg-papercut-migrated-v1';
 
 const LEGACY_DB_SLOTS = ['ass-db-slot-a', 'ass-db-slot-b', 'ass-db-slot-c'];
 const LEGACY_ARRAY_KEYS = ['ass-cards-v2', 'ass-cards-v1'];
@@ -152,12 +153,19 @@ export function loadSettings(): AppSettings {
         mergedTemplate.frontSubDepartment ||
         parsed.issuingOffice ||
         DEFAULT_SETTINGS.issuingOffice;
+      let resolvedBackdrop = parsed.backdropStyle || DEFAULT_SETTINGS.backdropStyle;
+      if (!localStorage.getItem(BG_V2_MIGRATED_KEY)) {
+        if (!parsed.backdropStyle || parsed.backdropStyle === 'bangkok-hybrid') {
+          resolvedBackdrop = DEFAULT_SETTINGS.backdropStyle;
+        }
+        localStorage.setItem(BG_V2_MIGRATED_KEY, '1');
+      }
       return {
         ...DEFAULT_SETTINGS,
         ...parsed,
         logoSrc: !parsed.logoSrc || parsed.logoSrc === '/LOGO.png' ? DEFAULT_LOGO_SRC : parsed.logoSrc,
         issuingOffice: syncedOffice,
-        backdropStyle: parsed.backdropStyle || DEFAULT_SETTINGS.backdropStyle,
+        backdropStyle: resolvedBackdrop,
         backdropIntensity: parsed.backdropIntensity || DEFAULT_SETTINGS.backdropIntensity,
         calibration: {
           ...DEFAULT_SETTINGS.calibration,
