@@ -1,9 +1,12 @@
 import {
   Award,
   BookmarkPlus,
+  ChevronDown,
+  ChevronUp,
   Copy,
   CreditCard,
   Download,
+  FolderOpen,
   Lock,
   Palette,
   Printer,
@@ -128,6 +131,7 @@ export function CardDesignerWorkspace({
   const [profileName, setProfileName] = useState('');
   const [previewOverride, setPreviewOverride] = useState<'auto' | 'card' | 'certificate'>('auto');
   const [includesFullSetup, setIncludesFullSetup] = useState(true);
+  const [archiveOpen, setArchiveOpen] = useState(false);
   const importFileRef = useRef<HTMLInputElement>(null);
   const tpl = settings.template;
   const activeProfile = savedProfiles.find((p) => p.id === activeProfileId) || null;
@@ -179,7 +183,7 @@ export function CardDesignerWorkspace({
               </span>
             </div>
             <p className="panel-subtitle">
-              เลือกเทมเพลตเรียบง่าย ปรับข้อความหน้า–หลัง ลายไทย และบันทึกครบทุกการตั้งค่าในคลิกเดียว
+              เลือกเทมเพลต ปรับข้อความหน้า–หลัง ลายไทย และบันทึกครบทุกการตั้งค่า
             </p>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -213,7 +217,7 @@ export function CardDesignerWorkspace({
           </div>
         </div>
 
-        {/* 1-Click Simplified Visual Presets + Comprehensive Saved Profiles */}
+        {/* 1-Click Visual Presets + Collapsible Template Archive */}
         <div
           style={{
             padding: '10px 18px',
@@ -221,29 +225,53 @@ export function CardDesignerWorkspace({
             background: '#fcfdfc',
             display: 'flex',
             flexDirection: 'column',
-            gap: 10,
+            gap: 8,
           }}
         >
           <div>
             <div
               style={{
-                fontSize: 11.5,
-                fontWeight: 700,
-                color: 'var(--ink-muted)',
-                marginBottom: 6,
                 display: 'flex',
                 alignItems: 'center',
-                gap: 5,
+                justifyContent: 'space-between',
+                gap: 8,
+                marginBottom: 6,
+                flexWrap: 'wrap',
               }}
             >
-              <Sparkles size={12} color="var(--brand-primary)" /> เทมเพลตสำเร็จรูปแนะนำ (คลิกเดียวเปลี่ยนทันที)
+              <div
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  color: 'var(--ink-muted)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 5,
+                }}
+              >
+                <Sparkles size={12} color="var(--brand-primary)" /> เทมเพลตสำเร็จรูปแนะนำ (คลิกเดียวเปลี่ยนทันที)
+              </div>
+              <button
+                type="button"
+                className={`btn btn-xs ${archiveOpen ? 'btn-primary' : 'btn-soft'}`}
+                onClick={() => setArchiveOpen((v) => !v)}
+              >
+                <FolderOpen size={12} />{' '}
+                {archiveOpen
+                  ? 'ซ่อนคลังแม่แบบ'
+                  : `คลังแม่แบบ (${savedProfiles.length}) / นำเข้า .json`}{' '}
+                {archiveOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+              </button>
             </div>
             <div className="preset-card-grid">
               {CARD_STYLE_PRESETS.map((preset) => {
                 const isPresetActive =
                   tpl.visualTheme === preset.patch.visualTheme &&
+                  (tpl.themeAccent || 'emerald') === (preset.patch.themeAccent || 'emerald') &&
                   tpl.showWatermark === Boolean(preset.patch.showWatermark) &&
-                  tpl.photoShape === (preset.patch.photoShape || tpl.photoShape);
+                  tpl.photoShape === (preset.patch.photoShape || tpl.photoShape) &&
+                  (tpl.certFrameStyle || 'kanok-ornate') ===
+                    (preset.patch.certFrameStyle || 'kanok-ornate');
                 return (
                   <button
                     key={preset.id}
@@ -262,6 +290,7 @@ export function CardDesignerWorkspace({
             </div>
           </div>
 
+          {archiveOpen && (
           <div className="designer-group-box">
             <div className="group-box-header" style={{ paddingBottom: 6 }}>
               <div className="group-box-title-wrap">
@@ -410,6 +439,7 @@ export function CardDesignerWorkspace({
               </div>
             )}
           </div>
+          )}
         </div>
 
         {/* Clean Single-Line 4 Sub-tabs */}

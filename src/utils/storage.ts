@@ -7,18 +7,28 @@ import {
 } from '../data/seedCards';
 import type {
   AppSettings,
+  IssuanceActionType,
+  IssuanceDocumentType,
+  IssuanceLogEntry,
   RememberedDefaults,
   SavedFormDraft,
   SavedTemplateProfile,
   StorageStats,
   VolunteerCard,
 } from '../types/card';
-import { formatCitizenId, parseCardDateToIso } from './thaiFormat';
+import {
+  createIssuanceLogEntry,
+  extractBeYearFromDateOrCard,
+  formatCitizenId,
+  getPersonDedupKey,
+  parseCardDateToIso,
+} from './thaiFormat';
 
 const IDB_NAME = 'bma-oss-card-studio-db';
-const IDB_VERSION = 1;
+const IDB_VERSION = 2;
 const STORE_CARDS = 'cards';
 const STORE_META = 'meta';
+const STORE_ISSUANCE_LOGS = 'issuance_logs';
 
 const SETTINGS_KEY = 'bma-oss-settings-v1';
 const SAVED_PROFILES_KEY = 'bma-oss-saved-profiles-v1';
@@ -28,6 +38,9 @@ const DRAFT_VAULT_KEY = 'bma-oss-draft-vault-v1';
 const REMEMBERED_DEFAULTS_KEY = 'bma-oss-remembered-defaults-v1';
 const INITIALIZED_KEY = 'bma-oss-initialized-v1';
 const LOCAL_MIRROR_KEY = 'bma-oss-cards-mirror-v1';
+const ISSUANCE_MIRROR_KEY = 'bma-oss-issuance-logs-mirror-v1';
+const HISTORY_SEEDED_KEY = 'bma-oss-history-seeded-v1';
+const LAST_BACKUP_AT_KEY = 'bma-oss-last-backup-at-v1';
 const BG_V2_MIGRATED_KEY = 'bma-oss-bg-papercut-migrated-v1';
 
 const LEGACY_DB_SLOTS = ['ass-db-slot-a', 'ass-db-slot-b', 'ass-db-slot-c'];
@@ -76,6 +89,52 @@ export function normalizeCardRecord(raw: Partial<VolunteerCard> & Record<string,
   };
 }
 
+export function normalizeIssuanceLogRecord(
+  raw: Partial<IssuanceLogEntry> & Record<string, unknown>,
+): IssuanceLogEntry {
+  const issueDate = parseCardDateToIso(raw.issueDate ?? '');
+  const expiryDate = parseCardDateToIso(raw.expiryDate ?? '');
+  const cardNumber = String(raw.cardNumber ?? '').trim();
+  const timestamp = String(raw.timestamp || new Date().toISOString());
+  const rawBe = Number(raw.beYear);
+  const beYear =
+    Number.isFinite(rawBe) && rawBe >= 2400 && rawBe <= 2800
+      ? rawBe
+      : extractBeYearFromDateOrCard(issueDate, cardNumber, timestamp);
+
+  const normalizedCitizen = formatCitizenId(String(raw.citizenId ?? ''));
+  const cardId = String(raw.cardId || '');
+  const fullName = String(raw.fullName ?? '').trim() || 'ไม่ระบุชื่อ';
+
+  return {
+    id: String(raw.id || crypto.randomUUID()),
+    timestamp,
+    beYear,
+    action: (raw.action as IssuanceActionType) || 'registered',
+    documentType: (raw.documentType as IssuanceDocumentType) || 'registry',
+    deliveryChannel:
+      (raw.deliveryChannel as IssuanceLogEntry['deliveryChannel']) || 'database',
+    cardId,
+    personKey:
+      String(raw.personKey || '') ||
+      getPersonDedupKey({
+        id: cardId || String(raw.id || 'unknown'),
+        citizenId: normalizedCitizen,
+        cardNumber,
+        fullName,
+      }),
+    cardNumber,
+    citizenId: normalizedCitizen,
+    fullName,
+    affiliation: String(raw.affiliation ?? '').trim() || 'ไม่ระบุสังกัด',
+    district: String(raw.district ?? '').trim(),
+    issueDate,
+    expiryDate,
+    operatorUsername: String(raw.operatorUsername || 'system'),
+    note: raw.note ? String(raw.note) : undefined,
+  };
+}
+
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
@@ -90,6 +149,9 @@ function openDatabase(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORE_META)) {
         db.createObjectStore(STORE_META, { keyPath: 'key' });
+      }
+      if (!db.objectStoreNames.contains(STORE_ISSUANCE_LOGS)) {
+        db.createObjectStore(STORE_ISSUANCE_LOGS, { keyPath: 'id' });
       }
     };
     request.onsuccess = () => resolve(request.result);
@@ -494,6 +556,124 @@ export async function saveAllCards(cards: VolunteerCard[]): Promise<{ ok: boolea
       // ignore
     }
     return { ok: true, lastSavedAt: now };
+  }
+}
+
+export function loadLastBackupAt(): string | null {
+  try {
+    return localStorage.getItem(LAST_BACKUP_AT_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastBackupAt(isoTimestamp?: string): string {
+  const now = isoTimestamp || new Date().toISOString();
+  try {
+    localStorage.setItem(LAST_BACKUP_AT_KEY, now);
+  } catch {
+    // ignore storage failure
+  }
+  return now;
+}
+
+export async function loadAllIssuanceLogs(
+  seedFromCards: VolunteerCard[] = [],
+): Promise<IssuanceLogEntry[]> {
+  let loaded: IssuanceLogEntry[] = [];
+
+  try {
+    const db = await openDatabase();
+    loaded = await new Promise<IssuanceLogEntry[]>((resolve, reject) => {
+      const tx = db.transaction(STORE_ISSUANCE_LOGS, 'readonly');
+      const store = tx.objectStore(STORE_ISSUANCE_LOGS);
+      const req = store.getAll();
+      req.onsuccess = () =>
+        resolve(
+          (req.result || []).map((item: Record<string, unknown>) =>
+            normalizeIssuanceLogRecord(item),
+          ),
+        );
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+  } catch {
+    try {
+      const mirrorRaw = localStorage.getItem(ISSUANCE_MIRROR_KEY);
+      if (mirrorRaw) {
+        const parsed = JSON.parse(mirrorRaw);
+        const arr = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.data) ? parsed.data : [];
+        loaded = arr.map((item: Record<string, unknown>) => normalizeIssuanceLogRecord(item));
+      }
+    } catch {
+      loaded = [];
+    }
+  }
+
+  if (loaded.length === 0 && seedFromCards.length > 0 && !localStorage.getItem(HISTORY_SEEDED_KEY)) {
+    const seeded = seedFromCards.map((card) =>
+      createIssuanceLogEntry({
+        card,
+        action: 'registered',
+        documentType: 'registry',
+        deliveryChannel: 'database',
+        operatorUsername: 'system',
+        note: 'บันทึกตั้งต้นจากฐานข้อมูลบัตรเดิม',
+        timestamp: card.updatedAt || new Date().toISOString(),
+      }),
+    );
+    localStorage.setItem(HISTORY_SEEDED_KEY, '1');
+    await saveAllIssuanceLogs(seeded);
+    return seeded.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  }
+
+  if (loaded.length > 0) {
+    localStorage.setItem(HISTORY_SEEDED_KEY, '1');
+  }
+
+  return loaded.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+}
+
+export async function saveAllIssuanceLogs(logs: IssuanceLogEntry[]): Promise<boolean> {
+  const now = new Date().toISOString();
+  localStorage.setItem(HISTORY_SEEDED_KEY, '1');
+
+  try {
+    const db = await openDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction([STORE_ISSUANCE_LOGS, STORE_META], 'readwrite');
+      const store = tx.objectStore(STORE_ISSUANCE_LOGS);
+      const metaStore = tx.objectStore(STORE_META);
+      store.clear();
+      for (const entry of logs) {
+        store.put(entry);
+      }
+      metaStore.put({
+        key: 'issuance_snapshot',
+        updatedAt: now,
+        count: logs.length,
+      });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // IndexedDB unavailable
+  }
+
+  try {
+    localStorage.setItem(
+      ISSUANCE_MIRROR_KEY,
+      JSON.stringify({
+        version: 1,
+        updatedAt: now,
+        count: logs.length,
+        data: logs.slice(0, 1500),
+      }),
+    );
+    return true;
+  } catch {
+    return false;
   }
 }
 

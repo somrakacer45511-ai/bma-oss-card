@@ -80,11 +80,72 @@ export interface DesignExportPackage {
   profile: SavedTemplateProfile;
 }
 
+export type IssuanceActionType =
+  | 'registered'
+  | 'updated'
+  | 'imported'
+  | 'card_issued_print'
+  | 'card_issued_png'
+  | 'cert_issued_print'
+  | 'cert_issued_png'
+  | 'renewed'
+  | 'deleted'
+  | 'manual_backfill';
+
+export type IssuanceDocumentType = 'registry' | 'card' | 'certificate' | 'card_and_cert';
+
+export interface IssuanceLogEntry {
+  id: string;
+  timestamp: string; // ISO
+  beYear: number; // Buddhist Era year e.g. 2569 (derived from issueDate or timestamp)
+  action: IssuanceActionType;
+  documentType: IssuanceDocumentType;
+  deliveryChannel: 'database' | 'print_a4' | 'png_export' | 'zip_export' | 'excel_import';
+  cardId: string;
+  personKey: string; // Canonical identity key for deduplicated yearly headcount
+  cardNumber: string;
+  citizenId: string;
+  fullName: string;
+  affiliation: string;
+  district?: string;
+  issueDate: string; // ISO YYYY-MM-DD
+  expiryDate: string; // ISO YYYY-MM-DD
+  operatorUsername: string;
+  note?: string;
+}
+
+export interface MonthlyBreakdown {
+  monthIndex: number; // 0..11
+  label: string;
+  uniquePeopleCount: number;
+  issuanceActionsCount: number;
+}
+
+export interface AffiliationBreakdown {
+  affiliation: string;
+  uniquePeopleCount: number;
+  issuanceActionsCount: number;
+}
+
+export interface YearlyIssuanceSummary {
+  beYear: number;
+  uniquePeopleCount: number; // Distinct volunteers recorded/issued in this BE year
+  registeredPeopleCount: number; // Distinct registered/active-issue cohort people in this BE year
+  issuedPeopleCount: number; // Distinct people whose physical/digital card or cert was actually produced
+  cardsIssuedCount: number; // Card prints + card PNG/ZIP exports
+  certsIssuedCount: number; // Certificate prints + cert PNG/ZIP exports
+  renewedCount: number;
+  totalActionsCount: number;
+  monthly: MonthlyBreakdown[];
+  topAffiliations: AffiliationBreakdown[];
+}
+
 export interface SystemBundleBackup {
   type: 'bma-oss-full-system';
-  version: 6;
+  version: 6 | 7;
   exportedAt: string;
   cards: VolunteerCard[];
+  issuanceLogs?: IssuanceLogEntry[];
   settings?: AppSettings;
   savedProfiles?: SavedTemplateProfile[];
   draftVault?: SavedFormDraft[];
@@ -189,7 +250,7 @@ export interface AppSettings {
 
 export type CardStatus = 'active' | 'expiring_soon' | 'expired' | 'needs_photo' | 'incomplete';
 
-export type WorkspaceTab = 'studio' | 'designer' | 'registry' | 'batch' | 'settings';
+export type WorkspaceTab = 'studio' | 'registry' | 'history' | 'designer' | 'batch' | 'settings';
 
 export type PreviewMode = 'card' | 'certificate' | 'a4sheet';
 

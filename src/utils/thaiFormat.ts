@@ -3,9 +3,13 @@ import type {
   CardStatus,
   CardTemplateConfig,
   ImportRowPreview,
+  IssuanceActionType,
+  IssuanceDocumentType,
+  IssuanceLogEntry,
   NumeralStyle,
   TextAuditIssue,
   VolunteerCard,
+  YearlyIssuanceSummary,
 } from '../types/card';
 
 function parseExcelSerialDate(serial: number): { y: number; m: number; d: number } | null {
@@ -824,4 +828,382 @@ export function parseBulkThaiRosterText(
       selected: Boolean(fullName) && !isDupInBatch,
     };
   });
+}
+
+export function compareCardNumbers(aRaw: string, bRaw: string): number {
+  const aParts = normalizeCardNumberParts(aRaw);
+  const bParts = normalizeCardNumberParts(bRaw);
+  const aEmpty = !String(aRaw || '').trim();
+  const bEmpty = !String(bRaw || '').trim();
+  if (aEmpty && bEmpty) return 0;
+  if (aEmpty) return 1;
+  if (bEmpty) return -1;
+
+  if (aParts.seq !== null && bParts.seq !== null) {
+    const aYear = parseInt(aParts.yearSuffix.replace('/', ''), 10) || 0;
+    const bYear = parseInt(bParts.yearSuffix.replace('/', ''), 10) || 0;
+    if (aYear !== bYear) return aYear - bYear;
+    if (aParts.seq !== bParts.seq) return aParts.seq - bParts.seq;
+  }
+
+  return toArabicDigits(aRaw).localeCompare(toArabicDigits(bRaw), 'th', { numeric: true });
+}
+
+export function extractBeYearFromDateOrCard(
+  issueDate?: string,
+  cardNumber?: string,
+  fallbackTimestampIso?: string,
+): number {
+  const parsedIso = parseCardDateToIso(issueDate || '');
+  const mIso = /^(\d{4})-/.exec(parsedIso);
+  if (mIso) {
+    const y = Number(mIso[1]);
+    if (Number.isFinite(y) && y > 1900) {
+      return y >= 2400 ? y : y + 543;
+    }
+  }
+
+  const cardParts = normalizeCardNumberParts(cardNumber || '');
+  const cardYearNum = parseInt(cardParts.yearSuffix.replace('/', ''), 10);
+  if (Number.isFinite(cardYearNum) && cardYearNum >= 2500 && cardYearNum <= 2700) {
+    return cardYearNum;
+  }
+
+  if (fallbackTimestampIso) {
+    const dt = new Date(fallbackTimestampIso);
+    if (!Number.isNaN(dt.getTime())) {
+      return dt.getFullYear() + 543;
+    }
+  }
+  return new Date().getFullYear() + 543;
+}
+
+export function getPersonDedupKey(
+  card: Pick<VolunteerCard, 'id' | 'citizenId' | 'cardNumber' | 'fullName'>,
+): string {
+  const cid = extractDigits(card.citizenId || '');
+  if (cid.length === 13) return `cid:${cid}`;
+  const cardNo = toArabicDigits(card.cardNumber || '').replace(/\s+/g, '').toLowerCase();
+  if (cardNo) return `num:${cardNo}`;
+  const cleanName = autoFixTextString(card.fullName || '').toLowerCase();
+  if (cleanName) return `name:${cleanName}`;
+  return `id:${card.id}`;
+}
+
+export function createIssuanceLogEntry(params: {
+  card: VolunteerCard;
+  action: IssuanceActionType;
+  documentType: IssuanceDocumentType;
+  deliveryChannel: IssuanceLogEntry['deliveryChannel'];
+  operatorUsername?: string;
+  note?: string;
+  timestamp?: string;
+  beYearOverride?: number;
+}): IssuanceLogEntry {
+  const nowIso = params.timestamp || new Date().toISOString();
+  const parsedIssue = parseCardDateToIso(params.card.issueDate);
+  const parsedExpiry = parseCardDateToIso(params.card.expiryDate);
+  const beYear =
+    params.beYearOverride ??
+    extractBeYearFromDateOrCard(parsedIssue, params.card.cardNumber, nowIso);
+
+  return {
+    id: crypto.randomUUID(),
+    timestamp: nowIso,
+    beYear,
+    action: params.action,
+    documentType: params.documentType,
+    deliveryChannel: params.deliveryChannel,
+    cardId: params.card.id,
+    personKey: getPersonDedupKey(params.card),
+    cardNumber: toArabicDigits(params.card.cardNumber || '').trim(),
+    citizenId: formatCitizenId(params.card.citizenId || ''),
+    fullName: params.card.fullName.trim() || 'ไม่ระบุชื่อ',
+    affiliation: params.card.affiliation.trim() || 'ไม่ระบุสังกัด',
+    district: params.card.district?.trim() || '',
+    issueDate: parsedIssue,
+    expiryDate: parsedExpiry,
+    operatorUsername: params.operatorUsername || 'system',
+    note: params.note,
+  };
+}
+
+const THAI_SHORT_MONTHS_CAL = [
+  'ม.ค.',
+  'ก.พ.',
+  'มี.ค.',
+  'เม.ย.',
+  'พ.ค.',
+  'มิ.ย.',
+  'ก.ค.',
+  'ส.ค.',
+  'ก.ย.',
+  'ต.ค.',
+  'พ.ย.',
+  'ธ.ค.',
+];
+
+export interface AnnualPersonRecord {
+  personKey: string;
+  latestCardId: string;
+  fullName: string;
+  citizenId: string;
+  cardNumber: string;
+  affiliation: string;
+  district: string;
+  issueDate: string;
+  expiryDate: string;
+  stillInRegistry: boolean;
+  cardsIssuedCount: number;
+  certsIssuedCount: number;
+  totalActionsCount: number;
+  lastActionAt: string;
+  lastOperator: string;
+  logs: IssuanceLogEntry[];
+}
+
+function isProductionAction(action: IssuanceActionType): boolean {
+  return (
+    action === 'card_issued_print' ||
+    action === 'card_issued_png' ||
+    action === 'cert_issued_print' ||
+    action === 'cert_issued_png'
+  );
+}
+
+function isCardIssueAction(entry: IssuanceLogEntry): boolean {
+  return (
+    entry.action === 'card_issued_print' ||
+    entry.action === 'card_issued_png' ||
+    (entry.action === 'manual_backfill' &&
+      (entry.documentType === 'card' || entry.documentType === 'card_and_cert'))
+  );
+}
+
+function isCertIssueAction(entry: IssuanceLogEntry): boolean {
+  return (
+    entry.action === 'cert_issued_print' ||
+    entry.action === 'cert_issued_png' ||
+    (entry.action === 'manual_backfill' &&
+      (entry.documentType === 'certificate' || entry.documentType === 'card_and_cert'))
+  );
+}
+
+export function computeYearlyIssuanceSummaries(
+  cards: VolunteerCard[],
+  logs: IssuanceLogEntry[],
+): YearlyIssuanceSummary[] {
+  const yearSet = new Set<number>();
+  yearSet.add(new Date().getFullYear() + 543);
+
+  for (const c of cards) {
+    yearSet.add(extractBeYearFromDateOrCard(c.issueDate, c.cardNumber, c.updatedAt));
+  }
+  for (const log of logs) {
+    if (log.beYear >= 2400 && log.beYear <= 2800) {
+      yearSet.add(log.beYear);
+    }
+  }
+
+  const results: YearlyIssuanceSummary[] = [];
+
+  for (const beYear of Array.from(yearSet).sort((a, b) => b - a)) {
+    const yearCards = cards.filter(
+      (c) => extractBeYearFromDateOrCard(c.issueDate, c.cardNumber, c.updatedAt) === beYear,
+    );
+    const yearLogs = logs.filter((l) => l.beYear === beYear);
+
+    const uniquePeople = new Set<string>();
+    const registeredPeople = new Set<string>();
+    const issuedPeople = new Set<string>();
+    const monthPeople: Array<Set<string>> = Array.from({ length: 12 }, () => new Set<string>());
+    const monthActions = new Array<number>(12).fill(0);
+    const affiliationMap = new Map<string, { people: Set<string>; actions: number }>();
+
+    let cardsIssuedCount = 0;
+    let certsIssuedCount = 0;
+    let renewedCount = 0;
+
+    for (const c of yearCards) {
+      const pk = getPersonDedupKey(c);
+      uniquePeople.add(pk);
+      registeredPeople.add(pk);
+
+      const aff = c.affiliation.trim() || 'ไม่ระบุสังกัด';
+      const affEntry = affiliationMap.get(aff) || { people: new Set<string>(), actions: 0 };
+      affEntry.people.add(pk);
+      affiliationMap.set(aff, affEntry);
+
+      const mMatch = /^\d{4}-(\d{2})-/.exec(parseCardDateToIso(c.issueDate));
+      if (mMatch) {
+        const mIdx = Math.min(11, Math.max(0, Number(mMatch[1]) - 1));
+        monthPeople[mIdx].add(pk);
+      }
+    }
+
+    for (const log of yearLogs) {
+      const pk = log.personKey;
+      uniquePeople.add(pk);
+      if (
+        log.action === 'registered' ||
+        log.action === 'imported' ||
+        log.action === 'updated' ||
+        log.action === 'manual_backfill'
+      ) {
+        registeredPeople.add(pk);
+      }
+      if (isProductionAction(log.action) || log.action === 'manual_backfill') {
+        issuedPeople.add(pk);
+      }
+      if (isCardIssueAction(log)) cardsIssuedCount += 1;
+      if (isCertIssueAction(log)) certsIssuedCount += 1;
+      if (log.action === 'renewed') renewedCount += 1;
+
+      const aff = log.affiliation.trim() || 'ไม่ระบุสังกัด';
+      const affEntry = affiliationMap.get(aff) || { people: new Set<string>(), actions: 0 };
+      affEntry.people.add(pk);
+      affEntry.actions += 1;
+      affiliationMap.set(aff, affEntry);
+
+      const dateRef =
+        (log.action === 'registered' || log.action === 'imported' || log.action === 'manual_backfill') &&
+        log.issueDate
+          ? log.issueDate
+          : log.timestamp;
+      let mIdx = -1;
+      const mIso = /^\d{4}-(\d{2})-/.exec(dateRef);
+      if (mIso) {
+        mIdx = Number(mIso[1]) - 1;
+      } else {
+        const dt = new Date(log.timestamp);
+        if (!Number.isNaN(dt.getTime())) mIdx = dt.getMonth();
+      }
+      if (mIdx >= 0 && mIdx <= 11) {
+        monthPeople[mIdx].add(pk);
+        monthActions[mIdx] += 1;
+      }
+    }
+
+    if (uniquePeople.size === 0 && yearLogs.length === 0 && yearCards.length === 0) {
+      // Keep current BE year visible even when zero, drop empty ancient years
+      const currentBe = new Date().getFullYear() + 543;
+      if (beYear !== currentBe) continue;
+    }
+
+    const monthly = THAI_SHORT_MONTHS_CAL.map((label, idx) => ({
+      monthIndex: idx,
+      label,
+      uniquePeopleCount: monthPeople[idx].size,
+      issuanceActionsCount: monthActions[idx],
+    }));
+
+    const topAffiliations = Array.from(affiliationMap.entries())
+      .map(([affiliation, info]) => ({
+        affiliation,
+        uniquePeopleCount: info.people.size,
+        issuanceActionsCount: info.actions,
+      }))
+      .sort((a, b) => b.uniquePeopleCount - a.uniquePeopleCount || b.issuanceActionsCount - a.issuanceActionsCount)
+      .slice(0, 8);
+
+    results.push({
+      beYear,
+      uniquePeopleCount: uniquePeople.size,
+      registeredPeopleCount: registeredPeople.size,
+      issuedPeopleCount: issuedPeople.size,
+      cardsIssuedCount,
+      certsIssuedCount,
+      renewedCount,
+      totalActionsCount: yearLogs.length,
+      monthly,
+      topAffiliations,
+    });
+  }
+
+  return results;
+}
+
+export function getAnnualPersonRecords(
+  beYear: number,
+  cards: VolunteerCard[],
+  logs: IssuanceLogEntry[],
+): AnnualPersonRecord[] {
+  const cardByPerson = new Map<string, VolunteerCard>();
+  for (const c of cards) {
+    const pk = getPersonDedupKey(c);
+    if (extractBeYearFromDateOrCard(c.issueDate, c.cardNumber, c.updatedAt) === beYear) {
+      cardByPerson.set(pk, c);
+    }
+  }
+
+  const allCardsByKey = new Map<string, VolunteerCard>();
+  for (const c of cards) {
+    allCardsByKey.set(getPersonDedupKey(c), c);
+  }
+
+  const grouped = new Map<string, AnnualPersonRecord>();
+
+  for (const [pk, c] of cardByPerson.entries()) {
+    grouped.set(pk, {
+      personKey: pk,
+      latestCardId: c.id,
+      fullName: c.fullName || 'ไม่ระบุชื่อ',
+      citizenId: c.citizenId || '',
+      cardNumber: c.cardNumber || '',
+      affiliation: c.affiliation || '',
+      district: c.district || '',
+      issueDate: c.issueDate || '',
+      expiryDate: c.expiryDate || '',
+      stillInRegistry: true,
+      cardsIssuedCount: 0,
+      certsIssuedCount: 0,
+      totalActionsCount: 0,
+      lastActionAt: c.updatedAt || '',
+      lastOperator: '-',
+      logs: [],
+    });
+  }
+
+  for (const log of logs) {
+    if (log.beYear !== beYear) continue;
+    const pk = log.personKey;
+    const activeMatch = allCardsByKey.get(pk);
+    const existing = grouped.get(pk) || {
+      personKey: pk,
+      latestCardId: activeMatch?.id || log.cardId,
+      fullName: activeMatch?.fullName || log.fullName,
+      citizenId: activeMatch?.citizenId || log.citizenId,
+      cardNumber: activeMatch?.cardNumber || log.cardNumber,
+      affiliation: activeMatch?.affiliation || log.affiliation,
+      district: activeMatch?.district || log.district || '',
+      issueDate: activeMatch?.issueDate || log.issueDate,
+      expiryDate: activeMatch?.expiryDate || log.expiryDate,
+      stillInRegistry: Boolean(activeMatch),
+      cardsIssuedCount: 0,
+      certsIssuedCount: 0,
+      totalActionsCount: 0,
+      lastActionAt: log.timestamp,
+      lastOperator: log.operatorUsername || '-',
+      logs: [],
+    };
+
+    existing.logs.push(log);
+    existing.totalActionsCount += 1;
+    if (isCardIssueAction(log)) existing.cardsIssuedCount += 1;
+    if (isCertIssueAction(log)) existing.certsIssuedCount += 1;
+    if (!existing.lastActionAt || log.timestamp > existing.lastActionAt) {
+      existing.lastActionAt = log.timestamp;
+      existing.lastOperator = log.operatorUsername || existing.lastOperator;
+      existing.fullName = activeMatch?.fullName || log.fullName || existing.fullName;
+      existing.cardNumber = activeMatch?.cardNumber || log.cardNumber || existing.cardNumber;
+    }
+    grouped.set(pk, existing);
+  }
+
+  return Array.from(grouped.values())
+    .map((row) => ({
+      ...row,
+      logs: [...row.logs].sort((a, b) => b.timestamp.localeCompare(a.timestamp)),
+    }))
+    .sort((a, b) => compareCardNumbers(a.cardNumber, b.cardNumber) || a.fullName.localeCompare(b.fullName, 'th'));
 }

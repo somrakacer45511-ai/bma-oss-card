@@ -1,6 +1,5 @@
 import {
   AlertTriangle,
-  Archive,
   CameraOff,
   CheckCircle2,
   ChevronDown,
@@ -8,21 +7,18 @@ import {
   ClipboardList,
   Download,
   FileSpreadsheet,
+  History,
   IdCard,
-  ImagePlus,
   Lock,
   LogOut,
   Palette,
   PenTool,
   Plus,
   Printer,
-  Save,
   Settings,
   ShieldCheck,
   SlidersHorizontal,
-  Upload,
   User,
-  Wand2,
   XCircle,
 } from 'lucide-react';
 import QRCode from 'qrcode';
@@ -31,6 +27,7 @@ import { AppBackdrop } from './components/AppBackdrop';
 import { BatchImportWorkspace } from './components/BatchImportWorkspace';
 import { CardDesignerWorkspace } from './components/CardDesignerWorkspace';
 import { ConfirmDialog } from './components/ConfirmDialog';
+import { HistoryWorkspace } from './components/HistoryWorkspace';
 import { LoginScreen } from './components/LoginScreen';
 import { BatchPrintSheets } from './components/OfficialDocuments';
 import { PhotoCropModal } from './components/PhotoCropModal';
@@ -59,6 +56,8 @@ import type {
   AppSettings,
   CardStatus,
   CardTemplateConfig,
+  IssuanceDocumentType,
+  IssuanceLogEntry,
   RememberedDefaults,
   SavedFormDraft,
   SavedTemplateProfile,
@@ -102,14 +101,18 @@ import {
   getStorageStats,
   loadActiveProfileId,
   loadAllCards,
+  loadAllIssuanceLogs,
   loadDraftVault,
+  loadLastBackupAt,
   loadRememberedDefaults,
   loadSavedTemplateProfiles,
   loadSettings,
   loadWorkingDraft,
   saveActiveProfileId,
   saveAllCards,
+  saveAllIssuanceLogs,
   saveDraftVault,
+  saveLastBackupAt,
   saveRememberedDefaults,
   saveSavedTemplateProfiles,
   saveSettings,
@@ -120,6 +123,8 @@ import {
   autoFixCardTypography,
   autoFixTemplateTypography,
   buildCardVerificationQrText,
+  computeYearlyIssuanceSummaries,
+  createIssuanceLogEntry,
   extractDigits,
   getDaysUntilExpiry,
   getNextCardNumber,
@@ -196,34 +201,34 @@ const WORKSPACE_STEPS: SidebarStepMeta[] = [
     categoryLabel: 'ทำงาน',
     title: 'ออกบัตร & กรอกข้อมูล',
     shortTitle: 'ออกบัตร',
-    subtitle: 'บันทึกข้อมูล ดูตัวอย่าง เก็บร่าง',
+    subtitle: 'กรอกข้อมูล ดูตัวอย่าง บันทึกลงทะเบียน',
+  },
+  {
+    id: 'registry',
+    num: '02',
+    category: 'work',
+    categoryLabel: 'ทำงาน',
+    title: 'ทะเบียนบัตร & พิมพ์ A4',
+    shortTitle: 'ทะเบียนพิมพ์',
+    subtitle: 'ค้นหา จัดชุดพิมพ์ โหลด PNG',
+  },
+  {
+    id: 'history',
+    num: '03',
+    category: 'work',
+    categoryLabel: 'ทำงาน',
+    title: 'ประวัติ & ยอดรายปี',
+    shortTitle: 'สถิติรายปี',
+    subtitle: 'ตรวจย้อนหลัง & นับยอดคนแต่ละปี พ.ศ.',
   },
   {
     id: 'designer',
-    num: '02',
+    num: '04',
     category: 'edit',
     categoryLabel: 'แก้ไข',
     title: 'ออกแบบหน้า–หลัง & เทมเพลต',
     shortTitle: 'ออกแบบ',
-    subtitle: 'เลือกแบบเรียบง่าย ลายไทย บันทึกทั้งชุด',
-  },
-  {
-    id: 'registry',
-    num: '03',
-    category: 'work',
-    categoryLabel: 'ทำงาน',
-    title: 'ทะเบียนบัตร & สั่งพิมพ์ A4',
-    shortTitle: 'ทะเบียนพิมพ์',
-    subtitle: 'ค้นหา เลือกชุดพิมพ์ โหลด PNG',
-  },
-  {
-    id: 'batch',
-    num: '04',
-    category: 'upload',
-    categoryLabel: 'อัปโหลด',
-    title: 'นำเข้า Excel & รูปชุดใหญ่',
-    shortTitle: 'นำเข้า/รูป',
-    subtitle: 'Excel / LINE / จับคู่รูปหลายคน',
+    subtitle: 'แต่งกรอบ ลายไทย บันทึกเทมเพลต',
   },
   {
     id: 'settings',
@@ -232,7 +237,16 @@ const WORKSPACE_STEPS: SidebarStepMeta[] = [
     categoryLabel: 'แก้ไข',
     title: 'ตั้งค่า & สิทธิ์ผู้ใช้งาน',
     shortTitle: 'ตั้งค่า/สิทธิ์',
-    subtitle: 'ผู้ใช้ รหัสผ่าน พื้นหลัง ระยะพิมพ์',
+    subtitle: 'ผู้ออกบัตร พื้นหลัง ระยะพิมพ์ สำรองฐานข้อมูล',
+  },
+  {
+    id: 'batch',
+    num: '06',
+    category: 'upload',
+    categoryLabel: 'อัปโหลด',
+    title: 'นำเข้า Excel & รูปชุดใหญ่',
+    shortTitle: 'นำเข้า/รูป',
+    subtitle: 'Excel / LINE / จับคู่รูปหลายคน',
   },
 ];
 
@@ -261,12 +275,11 @@ export function App() {
   const [hasUnsavedDesignChanges, setHasUnsavedDesignChanges] = useState(false);
   const [lastDesignSavedAt, setLastDesignSavedAt] = useState<string | null>(null);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
-  const systemImportInputRef = useRef<HTMLInputElement | null>(null);
-  const quickPhotoInputRef = useRef<HTMLInputElement | null>(null);
-  const quickLogoInputRef = useRef<HTMLInputElement | null>(null);
   const lastHistoryPushTimeRef = useRef<number>(0);
 
   const [cards, setCards] = useState<VolunteerCard[]>([]);
+  const [issuanceLogs, setIssuanceLogs] = useState<IssuanceLogEntry[]>([]);
+  const [lastBackupAt, setLastBackupAt] = useState<string | null>(() => loadLastBackupAt());
   const [storageEngine, setStorageEngine] = useState<'IndexedDB + LocalMirror' | 'localStorage'>(
     'IndexedDB + LocalMirror',
   );
@@ -274,7 +287,9 @@ export function App() {
   const [hydrated, setHydrated] = useState(false);
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('studio');
-  const [registryFilterHint, setRegistryFilterHint] = useState<'all' | CardStatus | 'no_photo'>('all');
+  const [registryFilterHint, setRegistryFilterHint] = useState<
+    'all' | 'attention' | CardStatus | 'no_photo'
+  >('all');
   const [registryMountKey, setRegistryMountKey] = useState(0);
 
   const [draft, setDraft] = useState<VolunteerCard>(() => {
@@ -325,6 +340,15 @@ export function App() {
     [],
   );
 
+  const appendHistoryLogs = useCallback((entries: IssuanceLogEntry[]) => {
+    if (entries.length === 0) return;
+    setIssuanceLogs((prev) => {
+      const next = [...entries, ...prev].slice(0, 5000);
+      void saveAllIssuanceLogs(next);
+      return next;
+    });
+  }, []);
+
   useEffect(() => {
     let active = true;
     void ensureSeededAuthUsers().then((seeded) => {
@@ -355,7 +379,7 @@ export function App() {
   const canAccessTab = useCallback(
     (tab: WorkspaceTab) => {
       if (!currentUser) return false;
-      if (tab === 'studio' || tab === 'registry') return true;
+      if (tab === 'studio' || tab === 'registry' || tab === 'history') return true;
       if (tab === 'designer') return can('designTemplates');
       if (tab === 'batch') return can('batchImport');
       if (tab === 'settings') {
@@ -526,7 +550,11 @@ export function App() {
       const loaded = await loadAllCards();
       if (!active) return;
 
+      const logs = await loadAllIssuanceLogs(loaded.cards);
+      if (!active) return;
+
       setCards(loaded.cards);
+      setIssuanceLogs(logs);
       setStorageEngine(loaded.engine);
       const working = loadWorkingDraft();
       const hasWorkingProgress = Boolean(
@@ -623,8 +651,18 @@ export function App() {
   }, [cards]);
 
   const storageStats = useMemo(
-    () => getStorageStats(cards, storageEngine, lastSavedAt, null),
-    [cards, storageEngine, lastSavedAt],
+    () => getStorageStats(cards, storageEngine, lastSavedAt, lastBackupAt),
+    [cards, storageEngine, lastSavedAt, lastBackupAt],
+  );
+
+  const [currentBeYear] = useState(() => new Date().getFullYear() + 543);
+  const yearlySummaries = useMemo(
+    () => computeYearlyIssuanceSummaries(cards, issuanceLogs),
+    [cards, issuanceLogs],
+  );
+  const currentYearPeopleCount = useMemo(
+    () => yearlySummaries.find((s) => s.beYear === currentBeYear)?.uniquePeopleCount ?? 0,
+    [yearlySummaries, currentBeYear],
   );
 
   const printPerPage = settings.calibration.printLayout === 'duplex-separate' ? 10 : 5;
@@ -638,6 +676,18 @@ export function App() {
       notify('warning', 'กรุณาเลือกรายการบัตรที่ต้องการพิมพ์ก่อน');
       return;
     }
+    appendHistoryLogs(
+      targetCards.map((c) =>
+        createIssuanceLogEntry({
+          card: c,
+          action: 'card_issued_print',
+          documentType: 'card',
+          deliveryChannel: 'print_a4',
+          operatorUsername: currentUser?.username,
+          note: `สั่งพิมพ์บัตร อสส. A4 (${targetCards.length} ใบในชุด)`,
+        }),
+      ),
+    );
     if (currentUser) {
       recordAudit(currentUser.username, 'printed', `สั่งพิมพ์บัตร อสส. A4 จำนวน ${targetCards.length} ใบ`);
     }
@@ -690,6 +740,16 @@ export function App() {
     );
     setDraft(nextRecord);
     setSelectedIds((prev) => (prev.includes(recordId) ? prev : [recordId, ...prev]));
+    appendHistoryLogs([
+      createIssuanceLogEntry({
+        card: nextRecord,
+        action: exists ? 'updated' : 'registered',
+        documentType: 'registry',
+        deliveryChannel: 'database',
+        operatorUsername: currentUser?.username,
+        note: exists ? 'อัปเดตข้อมูลทะเบียนบัตร' : 'ลงทะเบียนออกบัตรใหม่',
+      }),
+    ]);
     if (currentUser) {
       recordAudit(
         currentUser.username,
@@ -744,11 +804,37 @@ export function App() {
       notify('warning', 'บัญชีนี้ไม่มีสิทธิ์เพิ่มรายการบัตร');
       return;
     }
-    const samples = createDemoCards();
-    setCards((prev) => [...samples, ...prev]);
-    setSelectedIds(samples.map((c) => c.id));
-    setDraft(samples[0]);
-    notify('success', 'เพิ่มชุดข้อมูลตัวอย่าง 5 รายการและเลือกพิมพ์ 1 หน้า A4 แล้ว');
+    const existingCids = new Set(cards.map((c) => extractDigits(c.citizenId)).filter(Boolean));
+    const existingNums = new Set(
+      cards.map((c) => toArabicDigits(c.cardNumber).trim().replace(/\s+/g, '')).filter(Boolean),
+    );
+    const freshSamples = createDemoCards().filter((sample) => {
+      const cid = extractDigits(sample.citizenId);
+      const num = toArabicDigits(sample.cardNumber).trim().replace(/\s+/g, '');
+      return !(cid && existingCids.has(cid)) && !(num && existingNums.has(num));
+    });
+
+    if (freshSamples.length === 0) {
+      notify('info', 'ชุดข้อมูลตัวอย่างทั้ง 5 รายการมีอยู่ในทะเบียนเรียบร้อยแล้ว');
+      return;
+    }
+
+    setCards((prev) => [...freshSamples, ...prev]);
+    setSelectedIds(freshSamples.map((c) => c.id));
+    setDraft(freshSamples[0]);
+    appendHistoryLogs(
+      freshSamples.map((c) =>
+        createIssuanceLogEntry({
+          card: c,
+          action: 'registered',
+          documentType: 'registry',
+          deliveryChannel: 'database',
+          operatorUsername: currentUser?.username,
+          note: 'เพิ่มชุดข้อมูลตัวอย่างเข้าทะเบียน',
+        }),
+      ),
+    );
+    notify('success', `เพิ่มชุดข้อมูลตัวอย่าง ${freshSamples.length} รายการ และเลือกชุดพิมพ์แล้ว`);
   }
 
   function handleGenerateNextNumberForDraft() {
@@ -825,27 +911,45 @@ export function App() {
     }
     if (validSelectedIds.length === 0) return;
     const selectedSet = new Set(validSelectedIds);
+    const renewedCards: VolunteerCard[] = [];
     const updated = cards.map((c) => {
       if (!selectedSet.has(c.id)) return c;
       const exp = parseCardDateToIso(c.expiryDate);
       if (exp) {
         const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(exp);
         if (m) {
-          return {
+          const nextCard = {
             ...c,
             expiryDate: `${Number(m[1]) + 3}-${m[2]}-${m[3]}`,
             updatedAt: new Date().toISOString(),
           };
+          renewedCards.push(nextCard);
+          return nextCard;
         }
       }
       const iss = parseCardDateToIso(c.issueDate);
       const nextExp = addYearsMinusOneDay(iss, 3);
-      return nextExp
-        ? { ...c, expiryDate: nextExp, updatedAt: new Date().toISOString() }
-        : c;
+      if (nextExp) {
+        const nextCard = { ...c, expiryDate: nextExp, updatedAt: new Date().toISOString() };
+        renewedCards.push(nextCard);
+        return nextCard;
+      }
+      return c;
     });
     setCards(updated);
     setDraft((prev) => updated.find((u) => u.id === prev.id) || prev);
+    appendHistoryLogs(
+      renewedCards.map((c) =>
+        createIssuanceLogEntry({
+          card: c,
+          action: 'renewed',
+          documentType: 'registry',
+          deliveryChannel: 'database',
+          operatorUsername: currentUser?.username,
+          note: 'ต่ออายุบัตร +3 ปี',
+        }),
+      ),
+    );
     notify('success', `ต่ออายุบัตร +3 ปีให้ ${validSelectedIds.length} รายการแล้ว`);
   }
 
@@ -873,10 +977,20 @@ export function App() {
     setConfirmState({
       open: true,
       title: 'ยืนยันการลบข้อมูลบัตร',
-      message: `ต้องการลบข้อมูลของ "${card.fullName}" ออกจากทะเบียนหรือไม่?\nการลบไม่สามารถกู้คืนได้`,
+      message: `ต้องการลบข้อมูลของ "${card.fullName}" ออกจากทะเบียนหรือไม่?\n(ประวัติและสถิติรายปียังคงถูกเก็บรักษาไว้สำหรับตรวจสอบย้อนหลัง)`,
       confirmLabel: 'ลบรายการนี้',
       danger: true,
       onConfirm: () => {
+        appendHistoryLogs([
+          createIssuanceLogEntry({
+            card,
+            action: 'deleted',
+            documentType: 'registry',
+            deliveryChannel: 'database',
+            operatorUsername: currentUser?.username,
+            note: 'ลบออกจากทะเบียนปัจจุบัน (เก็บประวัติย้อนหลัง)',
+          }),
+        ]);
         setCards((prev) => prev.filter((c) => c.id !== card.id));
         if (draft.id === card.id) setDraft(createBlankCard());
         if (currentUser) {
@@ -898,11 +1012,24 @@ export function App() {
     setConfirmState({
       open: true,
       title: `ยืนยันการลบ ${count} รายการที่เลือก`,
-      message: `คุณกำลังจะลบรายการบัตรที่เลือกทั้งหมด ${count} รายการ\nการดำเนินการนี้ไม่สามารถย้อนกลับได้`,
+      message: `คุณกำลังจะลบรายการบัตรที่เลือกทั้งหมด ${count} รายการ\n(ประวัติการออกบัตรรายปียังคงเก็บไว้ตรวจสอบย้อนหลัง)`,
       confirmLabel: `ลบ ${count} รายการ`,
       danger: true,
       onConfirm: () => {
         const dropSet = new Set(validSelectedIds);
+        const droppedCards = cards.filter((c) => dropSet.has(c.id));
+        appendHistoryLogs(
+          droppedCards.map((c) =>
+            createIssuanceLogEntry({
+              card: c,
+              action: 'deleted',
+              documentType: 'registry',
+              deliveryChannel: 'database',
+              operatorUsername: currentUser?.username,
+              note: 'ลบแบบกลุ่มจากทะเบียน',
+            }),
+          ),
+        );
         setCards((prev) => prev.filter((c) => !dropSet.has(c.id)));
         setSelectedIds([]);
         if (currentUser) {
@@ -928,6 +1055,19 @@ export function App() {
       confirmLabel: 'ล้างข้อมูลทั้งหมด',
       danger: true,
       onConfirm: () => {
+        const clearedSnapshot = [...cards];
+        appendHistoryLogs(
+          clearedSnapshot.map((c) =>
+            createIssuanceLogEntry({
+              card: c,
+              action: 'deleted',
+              documentType: 'registry',
+              deliveryChannel: 'database',
+              operatorUsername: currentUser?.username,
+              note: 'ล้างทะเบียนบัตรทั้งหมด',
+            }),
+          ),
+        );
         setCards([]);
         setSelectedIds([]);
         setDraft(createBlankCard());
@@ -955,6 +1095,16 @@ export function App() {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
+      appendHistoryLogs([
+        createIssuanceLogEntry({
+          card,
+          action: 'cert_issued_png',
+          documentType: 'certificate',
+          deliveryChannel: 'png_export',
+          operatorUsername: currentUser?.username,
+          note: 'ดาวน์โหลดใบรับรอง PNG',
+        }),
+      ]);
       notify('success', `ดาวน์โหลดใบรับรอง PNG ของ ${card.fullName} แล้ว`);
     } catch (err) {
       console.error(err);
@@ -971,6 +1121,21 @@ export function App() {
     try {
       notify('info', `กำลังสร้างไฟล์ภาพใบรับรอง ${selectedCards.length} รายการ...`);
       await downloadCertificatesAsPngOrZip(selectedCards, settings);
+      appendHistoryLogs(
+        selectedCards.map((c) =>
+          createIssuanceLogEntry({
+            card: c,
+            action: 'cert_issued_png',
+            documentType: 'certificate',
+            deliveryChannel: selectedCards.length === 1 ? 'png_export' : 'zip_export',
+            operatorUsername: currentUser?.username,
+            note:
+              selectedCards.length === 1
+                ? 'ดาวน์โหลดใบรับรอง PNG'
+                : `ส่งออก ZIP ใบรับรอง (${selectedCards.length} รายการ)`,
+          }),
+        ),
+      );
       notify(
         'success',
         selectedCards.length === 1
@@ -992,6 +1157,21 @@ export function App() {
     try {
       notify('info', `กำลังสร้างไฟล์ภาพบัตร 300 DPI ${selectedCards.length} รายการ...`);
       await downloadCardsAsPngZip(selectedCards, settings);
+      appendHistoryLogs(
+        selectedCards.map((c) =>
+          createIssuanceLogEntry({
+            card: c,
+            action: 'card_issued_png',
+            documentType: 'card',
+            deliveryChannel: selectedCards.length === 1 ? 'png_export' : 'zip_export',
+            operatorUsername: currentUser?.username,
+            note:
+              selectedCards.length === 1
+                ? 'ดาวน์โหลดภาพบัตร PNG'
+                : `ส่งออก ZIP บัตร 300 DPI (${selectedCards.length} รายการ)`,
+          }),
+        ),
+      );
       notify(
         'success',
         selectedCards.length === 1
@@ -1011,6 +1191,16 @@ export function App() {
     }
     try {
       await downloadCardPairPng(card, settings);
+      appendHistoryLogs([
+        createIssuanceLogEntry({
+          card,
+          action: 'card_issued_png',
+          documentType: 'card',
+          deliveryChannel: 'png_export',
+          operatorUsername: currentUser?.username,
+          note: 'ดาวน์โหลดภาพบัตรหน้า-หลัง 300 DPI',
+        }),
+      ]);
       notify('success', `ดาวน์โหลดภาพบัตร 300 DPI ของ ${card.fullName || 'ผู้ถือบัตร'} แล้ว`);
     } catch (err) {
       console.error(err);
@@ -1025,6 +1215,16 @@ export function App() {
     }
     try {
       await downloadCardSidePng(card, settings, side);
+      appendHistoryLogs([
+        createIssuanceLogEntry({
+          card,
+          action: 'card_issued_png',
+          documentType: 'card',
+          deliveryChannel: 'png_export',
+          operatorUsername: currentUser?.username,
+          note: `ดาวน์โหลด${side === 'front' ? 'หน้าบัตร' : 'หลังบัตร'} PNG`,
+        }),
+      ]);
       notify('success', `ดาวน์โหลด${side === 'front' ? 'หน้าบัตร' : 'หลังบัตร'} PNG สำเร็จ`);
     } catch (err) {
       console.error(err);
@@ -1041,13 +1241,102 @@ export function App() {
       recordAudit(currentUser.username, 'printed', `สั่งพิมพ์ใบรับรอง A4 จำนวน ${list.length} ใบ`);
     }
     const res = printCertificatesWindow(list, settings);
-    if (!res.ok && res.error) notify('error', res.error);
+    if (!res.ok && res.error) {
+      notify('error', res.error);
+      return;
+    }
+    appendHistoryLogs(
+      list.map((c) =>
+        createIssuanceLogEntry({
+          card: c,
+          action: 'cert_issued_print',
+          documentType: 'certificate',
+          deliveryChannel: 'print_a4',
+          operatorUsername: currentUser?.username,
+          note: `สั่งพิมพ์ใบรับรอง A4 (${list.length} ใบ)`,
+        }),
+      ),
+    );
   }
 
-  function jumpToRegistryFilter(filter: 'all' | CardStatus | 'no_photo') {
+  function jumpToRegistryFilter(filter: 'all' | 'attention' | CardStatus | 'no_photo') {
     setRegistryFilterHint(filter);
     setRegistryMountKey((k) => k + 1);
     setActiveTab('registry');
+  }
+
+  function handleAddManualBackfill(input: {
+    fullName: string;
+    citizenId: string;
+    cardNumber: string;
+    affiliation: string;
+    district: string;
+    beYear: number;
+    documentType: IssuanceDocumentType;
+    note: string;
+  }) {
+    if (!can('createEditCards')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์บันทึกยอดประวัติย้อนหลัง');
+      return;
+    }
+    const ceYear = Math.max(1980, input.beYear - 543);
+    const blank = createBlankCard();
+    const syntheticCard: VolunteerCard = {
+      ...blank,
+      fullName: input.fullName.trim() || 'ไม่ระบุชื่อ',
+      citizenId: input.citizenId.trim(),
+      cardNumber: input.cardNumber.trim(),
+      affiliation: input.affiliation.trim() || 'ไม่ระบุสังกัด',
+      district: input.district.trim(),
+      issueDate: `${ceYear}-01-15`,
+    };
+    appendHistoryLogs([
+      createIssuanceLogEntry({
+        card: syntheticCard,
+        action: 'manual_backfill',
+        documentType: input.documentType,
+        deliveryChannel: 'database',
+        operatorUsername: currentUser?.username,
+        note: input.note.trim() || `บันทึกยอดย้อนหลังปี พ.ศ. ${input.beYear}`,
+        timestamp: `${ceYear}-06-15T09:00:00.000Z`,
+        beYearOverride: input.beYear,
+      }),
+    ]);
+    notify('success', `บันทึกประวัติย้อนหลังปี พ.ศ. ${input.beYear} ของ "${syntheticCard.fullName}" แล้ว`);
+  }
+
+  function handleDeleteLogEntry(logId: string) {
+    if (!can('deleteCards')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์ลบรายการประวัติการออกบัตร');
+      return;
+    }
+    setIssuanceLogs((prev) => {
+      const next = prev.filter((item) => item.id !== logId);
+      void saveAllIssuanceLogs(next);
+      return next;
+    });
+    notify('info', 'ลบรายการประวัตินี้แล้ว');
+  }
+
+  function handleClearHistoryLogs() {
+    if (!can('deleteCards')) {
+      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์ล้างประวัติการออกบัตร');
+      return;
+    }
+    if (issuanceLogs.length === 0) return;
+    setConfirmState({
+      open: true,
+      title: 'ล้างบันทึกเหตุการณ์ประวัติการออกบัตร',
+      message: `ยืนยันการล้างบันทึกเหตุการณ์ประวัติทั้งหมด ${issuanceLogs.length} รายการ?\n(รายชื่อบัตรที่มีอยู่ในทะเบียนปัจจุบันยังคงนับยอดรายปีตามปกติ)`,
+      confirmLabel: 'ล้างบันทึกประวัติ',
+      danger: true,
+      onConfirm: () => {
+        setIssuanceLogs([]);
+        void saveAllIssuanceLogs([]);
+        setConfirmState((s) => ({ ...s, open: false }));
+        notify('warning', 'ล้างบันทึกเหตุการณ์ประวัติแล้ว');
+      },
+    });
   }
 
   function updateSettingsWithHistory(
@@ -1341,8 +1630,10 @@ export function App() {
       savedProfiles,
       draftVault,
       rememberedDefaults,
+      issuanceLogs,
     });
-    notify('success', 'ส่งออกไฟล์สำรองข้อมูล + การออกแบบทั้งระบบ (.json) แล้ว');
+    setLastBackupAt(saveLastBackupAt());
+    notify('success', 'ส่งออกไฟล์สำรองข้อมูล + ประวัติรายปีทั้งระบบ (.json) แล้ว');
   }
 
   async function handleImportFullSystem(file: File) {
@@ -1357,6 +1648,10 @@ export function App() {
         return;
       }
       setCards(bundle.cards);
+      if (Array.isArray(bundle.issuanceLogs)) {
+        setIssuanceLogs(bundle.issuanceLogs);
+        void saveAllIssuanceLogs(bundle.issuanceLogs);
+      }
       if (bundle.settings) setSettings(bundle.settings);
       if (Array.isArray(bundle.savedProfiles)) setSavedProfiles(bundle.savedProfiles);
       if (Array.isArray(bundle.draftVault)) setDraftVault(bundle.draftVault);
@@ -1474,49 +1769,6 @@ export function App() {
     if (draftPhoto) {
       setDraft((prev) => ({ ...prev, photo: draftPhoto, updatedAt: now }));
     }
-  }
-
-  function handleQuickPhotoSelect(e: React.ChangeEvent<HTMLInputElement>) {
-    if (!can('createEditCards')) {
-      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์อัปโหลดรูปผู้ถือบัตร');
-      e.currentTarget.value = '';
-      return;
-    }
-    const file = e.target.files?.[0];
-    e.currentTarget.value = '';
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setActiveTab('studio');
-        setCropRawImage(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
-  }
-
-  function handleQuickLogoSelect(e: React.ChangeEvent<HTMLInputElement>) {
-    if (!can('manageIssuerSettings')) {
-      notify('warning', 'บัญชีนี้ไม่มีสิทธิ์เปลี่ยนตราประจำหน่วยงาน');
-      e.currentTarget.value = '';
-      return;
-    }
-    const file = e.target.files?.[0];
-    e.currentTarget.value = '';
-    if (!file) return;
-    if (file.size > 2 * 1024 * 1024) {
-      notify('error', 'ขนาดไฟล์โลโก้ต้องไม่เกิน 2 MB');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        const nextSrc = reader.result;
-        updateSettingsWithHistory((prev) => ({ ...prev, logoSrc: nextSrc }), true);
-        notify('success', 'อัปโหลดและเปลี่ยนตราประจำหน่วยงานบนบัตรและใบรับรองแล้ว');
-      }
-    };
-    reader.readAsDataURL(file);
   }
 
   const effectivePrintCards = printQueue ?? selectedCards;
@@ -1692,6 +1944,7 @@ export function App() {
                 <span>{step.shortTitle}</span>
                 <span className={`mobile-step-cat ${step.category}`}>{step.categoryLabel}</span>
                 {step.id === 'registry' && <span>({cards.length})</span>}
+                {step.id === 'history' && <span>({currentYearPeopleCount})</span>}
               </button>
             );
           })}
@@ -1702,41 +1955,12 @@ export function App() {
           onClick={() => setMobileDrawerOpen((v) => !v)}
           aria-expanded={mobileDrawerOpen}
         >
-          <span>
-            แยก 3 หมวดเครื่องมือ: ทำงาน · แก้ไข · อัปโหลด ({draftVault.length} ร่าง)
-          </span>
+          <span>เมนูการทำงาน &amp; ยอดปี พ.ศ. {currentBeYear} ({currentYearPeopleCount} คน)</span>
           {mobileDrawerOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
         </button>
       </div>
 
-      {/* HIDDEN QUICK UPLOAD & SYSTEM RESTORE INPUTS */}
-      <input
-        ref={systemImportInputRef}
-        type="file"
-        accept=".json"
-        style={{ display: 'none' }}
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) void handleImportFullSystem(file);
-          e.target.value = '';
-        }}
-      />
-      <input
-        ref={quickPhotoInputRef}
-        type="file"
-        accept="image/*"
-        style={{ display: 'none' }}
-        onChange={handleQuickPhotoSelect}
-      />
-      <input
-        ref={quickLogoInputRef}
-        type="file"
-        accept="image/png,image/jpeg,image/svg+xml"
-        style={{ display: 'none' }}
-        onChange={handleQuickLogoSelect}
-      />
-
-      {/* LEFT SIDEBAR (3 BEGINNER CATEGORIES) + WORKSPACE MAIN SHELL */}
+      {/* LEFT SIDEBAR (3 CLEAN CATEGORIES) + WORKSPACE MAIN SHELL */}
       <div className="app-layout no-print">
         <aside
           className={`app-sidebar ${mobileDrawerOpen ? 'mobile-open' : ''}`}
@@ -1746,32 +1970,30 @@ export function App() {
             const meta =
               catKey === 'work'
                 ? {
-                    title: '1. หมวดทำงาน (ออกบัตร & พิมพ์)',
+                    title: '1. หมวดทำงาน',
                     badge: 'ทำงาน',
-                    sub: 'กรอกข้อมูล ดูตัวอย่าง เลือกรายการ และสั่งพิมพ์ A4',
                     cardClass: 'cat-work',
                   }
                 : catKey === 'edit'
                   ? {
-                      title: '2. หมวดแก้ไข & ปรับแต่ง',
+                      title: '2. หมวดแก้ไข',
                       badge: 'แก้ไข',
-                      sub: 'แต่งหน้า–หลังบัตร เปลี่ยนเทมเพลต แก้คำสะกด ตั้งค่าระบบ',
                       cardClass: 'cat-edit',
                     }
                   : {
-                      title: '3. หมวดอัปโหลด & สำรองไฟล์',
+                      title: '3. หมวดอัปโหลด',
                       badge: 'อัปโหลด',
-                      sub: 'อัปโหลดรูปผู้ถือบัตร ตราหน่วยงาน Excel และไฟล์ .json',
                       cardClass: 'cat-upload',
                     };
 
             const catSteps = WORKSPACE_STEPS.filter((s) => s.category === catKey);
             const iconMap: Record<WorkspaceTab, React.ReactNode> = {
               studio: <IdCard size={13} />,
-              designer: <Palette size={13} />,
               registry: <ClipboardList size={13} />,
-              batch: <FileSpreadsheet size={13} />,
+              history: <History size={13} />,
+              designer: <Palette size={13} />,
               settings: <Settings size={13} />,
+              batch: <FileSpreadsheet size={13} />,
             };
 
             return (
@@ -1780,7 +2002,6 @@ export function App() {
                   <span>{meta.title}</span>
                   <span className={`cat-badge ${catKey}`}>{meta.badge}</span>
                 </div>
-                <div className="sidebar-cat-sub">{meta.sub}</div>
 
                 <nav className="sidebar-steps" aria-label={meta.title}>
                   {catSteps.map((step) => {
@@ -1789,11 +2010,13 @@ export function App() {
                       ? 'จำกัดสิทธิ์'
                       : step.id === 'registry'
                         ? cards.length
-                        : step.id === 'studio' && draftVault.length > 0
-                          ? `${draftVault.length} ร่าง`
-                          : step.id === 'designer' && hasUnsavedDesignChanges
-                            ? 'รอกดบันทึก'
-                            : null;
+                        : step.id === 'history'
+                          ? `${currentYearPeopleCount} คน`
+                          : step.id === 'studio' && draftVault.length > 0
+                            ? `${draftVault.length} ร่าง`
+                            : step.id === 'designer' && hasUnsavedDesignChanges
+                              ? 'รอกดบันทึก'
+                              : null;
 
                     return (
                       <button
@@ -1825,156 +2048,64 @@ export function App() {
                     );
                   })}
                 </nav>
-
-                {catKey === 'work' && (
-                  <div className="sidebar-quick-grid">
-                    <button
-                      type="button"
-                      className="sidebar-tool-btn accent"
-                      disabled={!can('createEditCards')}
-                      onClick={() => {
-                        setDraft(buildBlankCardWithDefaults());
-                        setActiveTab('studio');
-                        setMobileDrawerOpen(false);
-                      }}
-                    >
-                      <Plus size={13} />
-                      <span>เพิ่มบัตรใหม่</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="sidebar-tool-btn"
-                      disabled={!can('createEditCards')}
-                      onClick={() => {
-                        handleSaveToDraftVault();
-                        setMobileDrawerOpen(false);
-                      }}
-                    >
-                      <Archive size={13} color="#15803d" />
-                      <span>เก็บร่าง ({draftVault.length})</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="sidebar-tool-btn full-span warn"
-                      disabled={!can('printAndExport') || selectedCards.length === 0}
-                      onClick={() => {
-                        triggerPrintCards(selectedCards);
-                        setMobileDrawerOpen(false);
-                      }}
-                    >
-                      <Printer size={13} />
-                      <span>สั่งพิมพ์บัตรที่เลือก ({selectedCards.length} ใบ)</span>
-                    </button>
-                  </div>
-                )}
-
-                {catKey === 'edit' && (
-                  <div className="sidebar-quick-grid">
-                    <button
-                      type="button"
-                      className="sidebar-tool-btn warn"
-                      disabled={!can('createEditCards') && !can('designTemplates')}
-                      onClick={() => {
-                        handleAutoFixDraftAndTemplate();
-                        setMobileDrawerOpen(false);
-                      }}
-                      title="ตรวจสอบและแก้คำสะกดหน้า–หลังบัตรอัตโนมัติ"
-                    >
-                      <Wand2 size={13} />
-                      <span>แก้คำสะกด</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`sidebar-tool-btn ${hasUnsavedDesignChanges ? 'warn' : 'accent'}`}
-                      disabled={!can('designTemplates') && !can('manageIssuerSettings')}
-                      onClick={() => {
-                        handleSaveAllDesign();
-                        setMobileDrawerOpen(false);
-                      }}
-                      title="บันทึกการออกแบบหน้า–หลังและตั้งค่าทั้งหมด"
-                    >
-                      <Save size={13} />
-                      <span>{hasUnsavedDesignChanges ? 'บันทึกแบบ*' : 'บันทึกแบบแล้ว'}</span>
-                    </button>
-                  </div>
-                )}
-
-                {catKey === 'upload' && (
-                  <div className="sidebar-quick-grid">
-                    <button
-                      type="button"
-                      className="sidebar-tool-btn info"
-                      disabled={!can('createEditCards')}
-                      onClick={() => {
-                        quickPhotoInputRef.current?.click();
-                        setMobileDrawerOpen(false);
-                      }}
-                      title="อัปโหลดและครอปรูปถ่ายผู้ถือบัตรลงแบบฟอร์ม"
-                    >
-                      <ImagePlus size={13} />
-                      <span>อัปโหลดรูปบัตร</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="sidebar-tool-btn info"
-                      disabled={!can('manageIssuerSettings')}
-                      onClick={() => {
-                        quickLogoInputRef.current?.click();
-                        setMobileDrawerOpen(false);
-                      }}
-                      title="เปลี่ยนตราสัญลักษณ์หน่วยงานบนบัตรและใบรับรอง"
-                    >
-                      <Upload size={13} />
-                      <span>อัปโหลดโลโก้</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="sidebar-tool-btn"
-                      disabled={!can('backupRestore')}
-                      onClick={() => {
-                        systemImportInputRef.current?.click();
-                        setMobileDrawerOpen(false);
-                      }}
-                    >
-                      <Upload size={13} color="#1d4ed8" />
-                      <span>กู้คืน (.json)</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="sidebar-tool-btn"
-                      disabled={!can('backupRestore')}
-                      onClick={() => {
-                        handleExportFullSystem();
-                        setMobileDrawerOpen(false);
-                      }}
-                    >
-                      <Download size={13} color="var(--brand-primary)" />
-                      <span>สำรอง (.json)</span>
-                    </button>
-                  </div>
-                )}
               </div>
             );
           })}
 
-          {/* 4. Compact Active Template Status */}
+          {/* Slim Quick Actions & Active Year/Template Summary */}
           <div className="sidebar-card">
             <div className="sidebar-section-title">
-              <span>แม่แบบที่ใช้งานปัจจุบัน</span>
+              <span>ทางลัด &amp; สรุปประจำปี</span>
               <ShieldCheck size={14} color="var(--brand-primary)" />
             </div>
+            <div className="sidebar-quick-grid">
+              <button
+                type="button"
+                className="sidebar-tool-btn accent"
+                disabled={!can('createEditCards')}
+                onClick={() => {
+                  setDraft(buildBlankCardWithDefaults());
+                  setActiveTab('studio');
+                  setMobileDrawerOpen(false);
+                }}
+              >
+                <Plus size={13} />
+                <span>บัตรใหม่</span>
+              </button>
+              <button
+                type="button"
+                className="sidebar-tool-btn"
+                disabled={!can('backupRestore')}
+                onClick={() => {
+                  handleExportFullSystem();
+                  setMobileDrawerOpen(false);
+                }}
+              >
+                <Download size={13} color="var(--brand-primary)" />
+                <span>สำรองระบบ</span>
+              </button>
+            </div>
             <div className="sidebar-status-box">
-              <div>
-                ชุดแม่แบบ:{' '}
-                <strong>
-                  {savedProfiles.find((p) => p.id === activeProfileId)?.name || 'เรียบง่าย ทางการ (ปัจจุบัน)'}
-                </strong>
-              </div>
-              <div style={{ color: hasUnsavedDesignChanges ? '#b45309' : '#15803d', fontWeight: 600 }}>
-                {hasUnsavedDesignChanges ? '● มีการแก้ไขแบบ (รอกดบันทึก)' : '✓ บันทึกการออกแบบล่าสุดแล้ว'}
-              </div>
-              <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
-                ทะเบียน: {cards.length} บัตร · คลังร่าง: {draftVault.length} ใบ
+              <button
+                type="button"
+                className="sidebar-year-link"
+                onClick={() => {
+                  setActiveTab('history');
+                  setMobileDrawerOpen(false);
+                }}
+                title="คลิกเพื่อเปิดประวัติและสถิติการออกบัตรรายปี"
+              >
+                <span>ยอดปี พ.ศ. {currentBeYear}:</span>
+                <strong>{currentYearPeopleCount} คน</strong>
+              </button>
+              <div style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
+                แม่แบบ:{' '}
+                <strong style={{ color: 'var(--ink-strong)' }}>
+                  {savedProfiles.find((p) => p.id === activeProfileId)?.name || 'เรียบง่าย ทางการ'}
+                </strong>{' '}
+                <span style={{ color: hasUnsavedDesignChanges ? '#b45309' : '#15803d', fontWeight: 700 }}>
+                  {hasUnsavedDesignChanges ? '● รอsave' : '✓'}
+                </span>
               </div>
             </div>
           </div>
@@ -1996,84 +2127,82 @@ export function App() {
             disabled={!canAccessTab('settings')}
             onClick={() => setActiveTab('settings')}
           >
-            <PenTool size={12} /> ตั้งค่า & สิทธิ์
+            <PenTool size={12} /> ตั้งค่า &amp; สิทธิ์
           </button>
         </div>
 
-        {/* COMPACT FORMAL KPI SUMMARY STRIP */}
-        <div className="kpi-strip" aria-label="สรุปสถานะบัตรในระบบ">
-          <button
-            type="button"
-            className="kpi-card accent-emerald"
-            onClick={() => jumpToRegistryFilter('all')}
-          >
-            <div className="kpi-meta">
-              <span className="kpi-label">บัตรทั้งหมดในทะเบียน</span>
-              <div className="kpi-value-row">
-                <span className="kpi-value">{cards.length}</span>
+        {/* COMPACT FORMAL KPI SUMMARY STRIP (Shown only on active working views) */}
+        {(activeTab === 'studio' || activeTab === 'registry' || activeTab === 'history') && (
+          <div className="kpi-strip" aria-label="สรุปสถานะบัตรในระบบ">
+            <button
+              type="button"
+              className="kpi-card accent-emerald"
+              onClick={() => jumpToRegistryFilter('all')}
+            >
+              <div className="kpi-meta">
+                <span className="kpi-label">บัตรทั้งหมดในทะเบียน</span>
+                <div className="kpi-value-row">
+                  <span className="kpi-value">{cards.length}</span>
+                </div>
+                <span className="kpi-sub">คลิกเพื่อดูทะเบียนทั้งหมด</span>
               </div>
-              <span className="kpi-sub">คลิกเพื่อดูทะเบียนทั้งหมด</span>
-            </div>
-            <div className="kpi-icon-box emerald">
-              <IdCard size={18} />
-            </div>
-          </button>
+              <div className="kpi-icon-box emerald">
+                <IdCard size={18} />
+              </div>
+            </button>
 
-          <button
-            type="button"
-            className="kpi-card accent-navy"
-            onClick={() => setActiveTab('registry')}
-          >
-            <div className="kpi-meta">
-              <span className="kpi-label">รายการที่เลือกสั่งพิมพ์</span>
-              <div className="kpi-value-row">
-                <span className="kpi-value">{selectedCards.length}</span>
+            <button
+              type="button"
+              className="kpi-card accent-navy"
+              onClick={() => setActiveTab('history')}
+            >
+              <div className="kpi-meta">
+                <span className="kpi-label">ยอดออกบัตรปี พ.ศ. {currentBeYear}</span>
+                <div className="kpi-value-row">
+                  <span className="kpi-value">{currentYearPeopleCount}</span>
+                </div>
+                <span className="kpi-sub">คน (ไม่ซ้ำรายชื่อ) · ดูสถิติรายปี</span>
               </div>
-              <span className="kpi-sub">
-                {selectedCards.length > 0
-                  ? `จัดพิมพ์ได้ ${Math.ceil(selectedCards.length / printPerPage)} หน้า A4`
-                  : 'ยังไม่ได้เลือกรายการ'}
-              </span>
-            </div>
-            <div className="kpi-icon-box slate">
-              <Printer size={18} />
-            </div>
-          </button>
+              <div className="kpi-icon-box slate">
+                <History size={18} />
+              </div>
+            </button>
 
-          <button
-            type="button"
-            className="kpi-card accent-amber"
-            onClick={() => jumpToRegistryFilter('expiring_soon')}
-          >
-            <div className="kpi-meta">
-              <span className="kpi-label">ใกล้หมดอายุ / หมดอายุ</span>
-              <div className="kpi-value-row">
-                <span className="kpi-value">{kpiCounts.attention}</span>
+            <button
+              type="button"
+              className="kpi-card accent-amber"
+              onClick={() => jumpToRegistryFilter('attention')}
+            >
+              <div className="kpi-meta">
+                <span className="kpi-label">ใกล้หมดอายุ / หมดอายุ</span>
+                <div className="kpi-value-row">
+                  <span className="kpi-value">{kpiCounts.attention}</span>
+                </div>
+                <span className="kpi-sub">ตรวจสอบวันหมดอายุ ≤ 90 วัน</span>
               </div>
-              <span className="kpi-sub">ตรวจสอบวันหมดอายุ ≤ 90 วัน</span>
-            </div>
-            <div className="kpi-icon-box amber">
-              <AlertTriangle size={18} />
-            </div>
-          </button>
+              <div className="kpi-icon-box amber">
+                <AlertTriangle size={18} />
+              </div>
+            </button>
 
-          <button
-            type="button"
-            className="kpi-card accent-neutral"
-            onClick={() => jumpToRegistryFilter('no_photo')}
-          >
-            <div className="kpi-meta">
-              <span className="kpi-label">ยังไม่มีรูปถ่ายติดบัตร</span>
-              <div className="kpi-value-row">
-                <span className="kpi-value">{kpiCounts.missingPhoto}</span>
+            <button
+              type="button"
+              className="kpi-card accent-neutral"
+              onClick={() => jumpToRegistryFilter('no_photo')}
+            >
+              <div className="kpi-meta">
+                <span className="kpi-label">ยังไม่มีรูปถ่ายติดบัตร</span>
+                <div className="kpi-value-row">
+                  <span className="kpi-value">{kpiCounts.missingPhoto}</span>
+                </div>
+                <span className="kpi-sub">อัปโหลดรูปสัดส่วน 3:4</span>
               </div>
-              <span className="kpi-sub">อัปโหลดรูปสัดส่วน 3:4</span>
-            </div>
-            <div className="kpi-icon-box rose">
-              <CameraOff size={18} />
-            </div>
-          </button>
-        </div>
+              <div className="kpi-icon-box rose">
+                <CameraOff size={18} />
+              </div>
+            </button>
+          </div>
+        )}
 
         {/* ACTIVE WORKSPACE VIEW */}
         {activeTab === 'studio' && (
@@ -2223,6 +2352,24 @@ export function App() {
           />
         )}
 
+        {activeTab === 'history' && (
+          <HistoryWorkspace
+            cards={cards}
+            issuanceLogs={issuanceLogs}
+            permissions={permissions}
+            onOpenCardInStudio={(card) => {
+              setDraft({ ...card });
+              setActiveTab('studio');
+              notify('info', `โหลดข้อมูลของ "${card.fullName}" เข้าสู่สตูดิโอแล้ว`);
+            }}
+            onPrintSingleCard={(card) => triggerPrintCards([card])}
+            onAddManualBackfill={handleAddManualBackfill}
+            onDeleteLogEntry={handleDeleteLogEntry}
+            onClearHistoryLogs={handleClearHistoryLogs}
+            onNotify={notify}
+          />
+        )}
+
         {activeTab === 'batch' &&
           (can('batchImport') ? (
             <BatchImportWorkspace
@@ -2234,6 +2381,18 @@ export function App() {
                 setCards(merged);
                 setSelectedIds(incoming.slice(0, 5).map((c) => c.id));
                 if (incoming[0]) setDraft(incoming[0]);
+                appendHistoryLogs(
+                  incoming.map((c) =>
+                    createIssuanceLogEntry({
+                      card: c,
+                      action: 'imported',
+                      documentType: 'registry',
+                      deliveryChannel: 'excel_import',
+                      operatorUsername: currentUser?.username,
+                      note: `นำเข้าชุดข้อมูล (${incoming.length} รายการ)`,
+                    }),
+                  ),
+                );
                 if (currentUser) {
                   recordAudit(currentUser.username, 'card_saved', `นำเข้าข้อมูลจำนวน ${incoming.length} รายการ`);
                 }
@@ -2294,6 +2453,7 @@ export function App() {
                   return;
                 }
                 exportBackupJson(cards);
+                setLastBackupAt(saveLastBackupAt());
                 notify('success', `ดาวน์โหลดไฟล์สำรองข้อมูล ${cards.length} รายการแล้ว`);
               }}
               onExportFullSystem={handleExportFullSystem}

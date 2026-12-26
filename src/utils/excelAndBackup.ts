@@ -1,10 +1,19 @@
 import { DEFAULT_POSITION } from '../data/seedCards';
-import type { AppSettings, ImportRowPreview, VolunteerCard } from '../types/card';
-import { normalizeCardRecord } from './storage';
+import type {
+  AppSettings,
+  ImportRowPreview,
+  IssuanceLogEntry,
+  VolunteerCard,
+  YearlyIssuanceSummary,
+} from '../types/card';
+import { normalizeCardRecord, normalizeIssuanceLogRecord } from './storage';
 import {
   addYearsMinusOneDay,
+  computeYearlyIssuanceSummaries,
+  extractBeYearFromDateOrCard,
   extractDigits,
   formatCitizenId,
+  getAnnualPersonRecords,
   getCardStatus,
   getTodayIso,
   parseCardDateToIso,
@@ -68,7 +77,7 @@ export function mapSpreadsheetRowToCard(
     ),
     fullName,
     affiliation: getFieldText(row, ['สังกัด', 'หน่วยงาน', 'affiliation']),
-    position: getFieldText(row, ['ตำแหน่ง', 'position']) || DEFAULT_POSITION,
+    position: getFieldText(row, ['ตำแหน่ง', 'position']),
     issuingOffice: getFieldText(row, ['หน่วยงานผู้ออกบัตร', 'ผู้ออกบัตร', 'issuingoffice', 'issuing office']),
     issuerPosition: getFieldText(row, ['ตำแหน่งผู้ออกบัตร', 'issuerposition', 'issuer position']),
     issuerName: getFieldText(row, ['ชื่อผู้ออกบัตร', 'ชื่อผู้ลงนาม', 'issuername', 'issuer name']),
@@ -107,7 +116,11 @@ function buildImportPreviews(
   const seenInFile = new Set<string>();
   const seenCardNumbersInFile = new Set<string>();
 
-  return parsedCards.map((card, index) => {
+  return parsedCards.map((rawCard, index) => {
+    const card: VolunteerCard = {
+      ...rawCard,
+      position: rawCard.position || DEFAULT_POSITION,
+    };
     const key = getMergeKey(card);
     const isDuplicateInFile = seenInFile.has(key);
     seenInFile.add(key);
@@ -141,7 +154,7 @@ function buildImportPreviews(
 
     return {
       rowIndex: index + 1,
-      card,
+      card: rawCard,
       isDuplicateInFile,
       duplicateCardNumberInFile,
       existingMatchId: existingMatch?.id,
@@ -197,21 +210,44 @@ export function mergeImportedCards(
   importedCards: VolunteerCard[],
 ): VolunteerCard[] {
   const incomingMap = new Map<string, VolunteerCard>();
-  for (const card of importedCards) {
-    incomingMap.set(getMergeKey(card), card);
+  for (const rawCard of importedCards) {
+    const normalized: VolunteerCard = {
+      ...rawCard,
+      position: rawCard.position || DEFAULT_POSITION,
+    };
+    incomingMap.set(getMergeKey(normalized), normalized);
+  }
+
+  const rawIncomingByKey = new Map<string, VolunteerCard>();
+  for (const rawCard of importedCards) {
+    rawIncomingByKey.set(getMergeKey(rawCard), rawCard);
   }
 
   const updatedExisting = existingCards.map((existing) => {
     const key = getMergeKey(existing);
-    const match = incomingMap.get(key);
+    const match = rawIncomingByKey.get(key);
     if (!match) return existing;
     incomingMap.delete(key);
     return {
-      ...match,
+      ...existing,
       id: existing.id,
+      cardNumber: match.cardNumber || existing.cardNumber,
+      citizenId: match.citizenId || existing.citizenId,
+      fullName: match.fullName || existing.fullName,
+      affiliation: match.affiliation || existing.affiliation,
+      position: match.position || existing.position || DEFAULT_POSITION,
+      issuingOffice: match.issuingOffice || existing.issuingOffice,
+      issuerPosition: match.issuerPosition || existing.issuerPosition,
+      issuerName: match.issuerName || existing.issuerName,
+      issueDate: match.issueDate || existing.issueDate,
+      expiryDate: match.expiryDate || existing.expiryDate,
+      district: match.district || existing.district,
+      phone: match.phone || existing.phone,
+      notes: match.notes || existing.notes,
       photo: existing.photo || match.photo,
       holderSignature: existing.holderSignature || match.holderSignature,
       issuerSignature: existing.issuerSignature || match.issuerSignature,
+      updatedAt: new Date().toISOString(),
     };
   });
 
@@ -431,7 +467,7 @@ export function exportFullSystemJson(
 ): void {
   const payload: import('../types/card').SystemBundleBackup = {
     type: 'bma-oss-full-system',
-    version: 6,
+    version: 7,
     exportedAt: new Date().toISOString(),
     ...bundle,
   };
@@ -450,10 +486,200 @@ export async function parseFullSystemJson(
   const text = await file.text();
   const parsed = JSON.parse(text) as Record<string, unknown>;
   if (parsed?.type === 'bma-oss-full-system' && Array.isArray(parsed.cards)) {
+    const rawLogs = Array.isArray(parsed.issuanceLogs) ? parsed.issuanceLogs : undefined;
     return {
       ...(parsed as unknown as import('../types/card').SystemBundleBackup),
       cards: (parsed.cards as Record<string, unknown>[]).map((c) => normalizeCardRecord(c)),
+      issuanceLogs: rawLogs
+        ? (rawLogs as Record<string, unknown>[]).map((l) => normalizeIssuanceLogRecord(l))
+        : undefined,
     };
   }
   return null;
+}
+
+const LOG_ACTION_LABELS_TH: Record<string, string> = {
+  registered: 'ลงทะเบียนใหม่',
+  updated: 'อัปเดตข้อมูล',
+  imported: 'นำเข้าชุดข้อมูล',
+  card_issued_print: 'สั่งพิมพ์บัตร A4',
+  card_issued_png: 'ส่งออกบัตร PNG/ZIP',
+  cert_issued_print: 'พิมพ์ใบรับรอง A4',
+  cert_issued_png: 'ส่งออกใบรับรอง PNG/ZIP',
+  renewed: 'ต่ออายุบัตร +3 ปี',
+  deleted: 'ลบออกจากทะเบียน',
+  manual_backfill: 'บันทึกยอดย้อนหลัง',
+};
+
+export async function exportAnnualIssuanceReportExcel(
+  cards: VolunteerCard[],
+  logs: IssuanceLogEntry[],
+  selectedYearFilter?: number | 'all',
+): Promise<void> {
+  const XLSX = await import('xlsx');
+  const summaries: YearlyIssuanceSummary[] = computeYearlyIssuanceSummaries(cards, logs);
+  const filteredSummaries =
+    selectedYearFilter && selectedYearFilter !== 'all'
+      ? summaries.filter((s) => s.beYear === selectedYearFilter)
+      : summaries;
+
+  const yearRows = filteredSummaries.map((s) => ({
+    'ปี พ.ศ.': s.beYear,
+    'จำนวนผู้ทำบัตรรวม (คน)': s.uniquePeopleCount,
+    'ผู้ลงทะเบียน/มีรายชื่อในปี (คน)': s.registeredPeopleCount,
+    'ผู้ได้รับเอกสารจริง (คน)': s.issuedPeopleCount,
+    'จำนวนครั้งออกบัตร (ใบ/ครั้ง)': s.cardsIssuedCount,
+    'จำนวนครั้งออกใบรับรอง (ใบ/ครั้ง)': s.certsIssuedCount,
+    'ต่ออายุบัตร (ครั้ง)': s.renewedCount,
+    'กิจกรรมรวมทั้งหมด (ครั้ง)': s.totalActionsCount,
+    'หน่วยงานหลักอันดับ 1': s.topAffiliations[0]?.affiliation || '—',
+  }));
+
+  const targetYears =
+    selectedYearFilter && selectedYearFilter !== 'all'
+      ? [selectedYearFilter]
+      : summaries.map((s) => s.beYear);
+
+  const personRows: Array<Record<string, string | number>> = [];
+  for (const yr of targetYears) {
+    const people = getAnnualPersonRecords(yr, cards, logs);
+    for (const p of people) {
+      personRows.push({
+        'ปี พ.ศ.': yr,
+        เลขที่บัตร: p.cardNumber || '—',
+        'ชื่อ - สกุล': p.fullName,
+        เลขประจำตัวประชาชน: p.citizenId || '—',
+        สังกัด: p.affiliation || '—',
+        เขตพื้นที่: p.district || '—',
+        วันที่ออกบัตร: p.issueDate || '—',
+        วันหมดอายุ: p.expiryDate || '—',
+        สถานะในทะเบียน: p.stillInRegistry ? 'อยู่ในทะเบียนปัจจุบัน' : 'มีประวัติ (ลบจากทะเบียนแล้ว)',
+        'ออกบัตร (ครั้ง)': p.cardsIssuedCount,
+        'ออกใบรับรอง (ครั้ง)': p.certsIssuedCount,
+        'บันทึกล่าสุด': p.lastActionAt ? new Date(p.lastActionAt).toLocaleString('th-TH') : '—',
+        เจ้าหน้าที่ล่าสุด: p.lastOperator || '—',
+      });
+    }
+  }
+
+  const filteredLogs =
+    selectedYearFilter && selectedYearFilter !== 'all'
+      ? logs.filter((l) => l.beYear === selectedYearFilter)
+      : logs;
+
+  const logRows = filteredLogs.map((l) => ({
+    'วัน-เวลา': new Date(l.timestamp).toLocaleString('th-TH'),
+    'ปี พ.ศ.': l.beYear || extractBeYearFromDateOrCard(l.issueDate, l.cardNumber, l.timestamp),
+    ประเภทกิจกรรม: LOG_ACTION_LABELS_TH[l.action] || l.action,
+    เลขที่บัตร: l.cardNumber || '—',
+    'ชื่อ - สกุล': l.fullName,
+    เลขประจำตัวประชาชน: l.citizenId || '—',
+    สังกัด: l.affiliation || '—',
+    วันที่ออกบัตร: l.issueDate || '—',
+    ผู้ดำเนินการ: l.operatorUsername || 'system',
+    หมายเหตุ: l.note || '',
+  }));
+
+  const wb = XLSX.utils.book_new();
+  const wsSummary = XLSX.utils.json_to_sheet(
+    yearRows.length > 0 ? yearRows : [{ 'ปี พ.ศ.': new Date().getFullYear() + 543, 'จำนวนผู้ทำบัตรรวม (คน)': 0 }],
+  );
+  wsSummary['!cols'] = [
+    { wch: 10 },
+    { wch: 22 },
+    { wch: 24 },
+    { wch: 22 },
+    { wch: 22 },
+    { wch: 24 },
+    { wch: 18 },
+    { wch: 20 },
+    { wch: 28 },
+  ];
+  XLSX.utils.book_append_sheet(wb, wsSummary, 'สรุปยอดรายปี');
+
+  const wsPeople = XLSX.utils.json_to_sheet(
+    personRows.length > 0 ? personRows : [{ 'ปี พ.ศ.': selectedYearFilter || 'ทั้งหมด', 'ชื่อ - สกุล': 'ไม่มีรายการ' }],
+  );
+  wsPeople['!cols'] = [
+    { wch: 10 },
+    { wch: 14 },
+    { wch: 26 },
+    { wch: 20 },
+    { wch: 28 },
+    { wch: 16 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 24 },
+    { wch: 15 },
+    { wch: 16 },
+    { wch: 20 },
+    { wch: 16 },
+  ];
+  XLSX.utils.book_append_sheet(wb, wsPeople, 'รายชื่อแยกตามปี');
+
+  const wsLogs = XLSX.utils.json_to_sheet(
+    logRows.length > 0 ? logRows : [{ 'วัน-เวลา': '-', ประเภทกิจกรรม: 'ไม่มีประวัติ' }],
+  );
+  wsLogs['!cols'] = [
+    { wch: 22 },
+    { wch: 10 },
+    { wch: 24 },
+    { wch: 14 },
+    { wch: 26 },
+    { wch: 20 },
+    { wch: 26 },
+    { wch: 14 },
+    { wch: 16 },
+    { wch: 30 },
+  ];
+  XLSX.utils.book_append_sheet(wb, wsLogs, 'ประวัติออกบัตรย้อนหลัง');
+
+  const suffix =
+    selectedYearFilter && selectedYearFilter !== 'all' ? `พ.ศ.${selectedYearFilter}` : 'ทุกปี';
+  XLSX.writeFile(wb, `รายงานออกบัตร-อสส-${suffix}-${new Date().toISOString().slice(0, 10)}.xlsx`);
+}
+
+export function exportIssuanceHistoryCsv(logs: IssuanceLogEntry[]): void {
+  const headers = [
+    'วัน-เวลา',
+    'ปี พ.ศ.',
+    'ประเภทกิจกรรม',
+    'เลขที่บัตร',
+    'ชื่อ-สกุล',
+    'เลขประชาชน',
+    'สังกัด',
+    'เขตพื้นที่',
+    'วันที่ออกบัตร',
+    'ผู้ดำเนินการ',
+    'หมายเหตุ',
+  ];
+  const escapeCsv = (val: string | number) => {
+    const str = String(val ?? '').replace(/"/g, '""');
+    return /[",\n]/.test(str) ? `"${str}"` : str;
+  };
+  const body = logs.map((l) =>
+    [
+      new Date(l.timestamp).toLocaleString('th-TH'),
+      l.beYear,
+      LOG_ACTION_LABELS_TH[l.action] || l.action,
+      l.cardNumber,
+      l.fullName,
+      l.citizenId,
+      l.affiliation,
+      l.district || '',
+      l.issueDate,
+      l.operatorUsername,
+      l.note || '',
+    ]
+      .map(escapeCsv)
+      .join(','),
+  );
+  const csv = '\uFEFF' + [headers.join(','), ...body].join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `ประวัติออกบัตร-อสส-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
 }

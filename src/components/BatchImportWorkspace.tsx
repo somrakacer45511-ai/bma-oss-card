@@ -190,15 +190,20 @@ export function BatchImportWorkspace({
             return cidDigits.length === 13 && baseDigits.includes(cidDigits);
           }) ||
           cards.find((c) => {
-            const noDigits = extractDigits(c.cardNumber);
-            if (!noDigits) return false;
-            const noSlug = toArabicDigits(c.cardNumber).replace(/\//g, '_');
-            const noDash = toArabicDigits(c.cardNumber).replace(/\//g, '-');
+            const cleanNo = toArabicDigits(c.cardNumber || '').replace(/\s+/g, '').trim();
+            if (!cleanNo) return false;
+            const noDigits = extractDigits(cleanNo);
+            const noSlug = cleanNo.replace(/\//g, '_');
+            const noDash = cleanNo.replace(/\//g, '-');
+            const seqPart = cleanNo.split('/')[0] || '';
+            const seqRegex = seqPart
+              ? new RegExp(`(?:^|\\D)${seqPart.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\D|$)`)
+              : null;
             return (
               arabicBase.includes(noSlug) ||
               arabicBase.includes(noDash) ||
-              baseDigits === noDigits ||
-              baseDigits.startsWith(noDigits.slice(0, 4))
+              (noDigits.length >= 4 && baseDigits === noDigits) ||
+              Boolean(seqRegex && seqPart.length >= 3 && seqRegex.test(arabicBase))
             );
           }) ||
           cards.find((c) => {

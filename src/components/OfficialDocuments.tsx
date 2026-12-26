@@ -239,7 +239,7 @@ export function OfficialCardFront({ card, settings, cutGuide }: CardProps) {
             <div className="official-card-issuer-name" style={{ fontSize: `${issuerNamePx}px` }}>
               (
               <span className="official-card-issuer-name-line">
-                {resolved.issuerName || '\u00A0'}
+                {resolved.issuerName.trim().replace(/^\((.*)\)$/, '$1').trim() || '\u00A0'}
               </span>
               )
             </div>

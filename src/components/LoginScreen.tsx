@@ -32,7 +32,7 @@ interface LoginScreenProps {
 export function LoginScreen({
   logoSrc,
   issuingOffice,
-  backdropStyle = 'bangkok-hybrid',
+  backdropStyle = 'art-papercut',
   backdropIntensity = 'balanced',
   lockedMessage,
   lockedUntilMs,

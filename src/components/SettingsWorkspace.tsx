@@ -70,6 +70,8 @@ const BACKDROP_OPTIONS: Array<{ id: BackdropStyle; label: string; desc: string }
   { id: 'clean', label: 'พื้นเรียบมาตรฐาน', desc: 'ไม่แสดงภาพพื้นหลัง' },
 ];
 
+type SettingsTab = 'issuer' | 'backdrop' | 'print' | 'security';
+
 export function SettingsWorkspace({
   settings,
   storageStats,
@@ -94,6 +96,7 @@ export function SettingsWorkspace({
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const systemImportRef = useRef<HTMLInputElement | null>(null);
   const [posDropdownOpen, setPosDropdownOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<SettingsTab>('issuer');
 
   const canManageUsers = Boolean(permissions.manageUsers);
   const canManageIssuer = Boolean(permissions.manageIssuerSettings);
@@ -156,46 +159,91 @@ export function SettingsWorkspace({
 
   return (
     <div className="form-stack">
+      <div className="settings-tabs-bar" role="tablist" aria-label="หมวดหมู่ตั้งค่าระบบ">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'issuer'}
+          className={`settings-tab-btn ${activeTab === 'issuer' ? 'active' : ''}`}
+          onClick={() => setActiveTab('issuer')}
+        >
+          <PenTool size={15} /> ข้อมูลผู้ออกบัตร &amp; ตรา
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'backdrop'}
+          className={`settings-tab-btn ${activeTab === 'backdrop' ? 'active' : ''}`}
+          onClick={() => setActiveTab('backdrop')}
+        >
+          <Sparkles size={15} /> ภาพพื้นหลัง กทม. (10 แบบ)
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'print'}
+          className={`settings-tab-btn ${activeTab === 'print' ? 'active' : ''}`}
+          onClick={() => setActiveTab('print')}
+        >
+          <Printer size={15} /> ปรับระยะพิมพ์ A4
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'security'}
+          className={`settings-tab-btn ${activeTab === 'security' ? 'active' : ''}`}
+          onClick={() => setActiveTab('security')}
+        >
+          <ShieldCheck size={15} /> ผู้ใช้ &amp; สำรองฐานข้อมูล
+        </button>
+      </div>
+
       {/* FULL-WIDTH RBAC & SECURITY PANEL */}
-      {canManageUsers && currentUser && users && securityPolicy && onUpdateUsers && onUpdatePolicy && onLockNow ? (
-        <UserPermissionsPanel
-          currentUser={currentUser}
-          users={users}
-          securityPolicy={securityPolicy}
-          auditLog={auditLog}
-          onUpdateUsers={onUpdateUsers}
-          onUpdatePolicy={onUpdatePolicy}
-          onLockNow={onLockNow}
-          onNotify={onNotify}
-        />
-      ) : (
-        currentUser && (
-          <section className="panel-card" aria-label="สถานะสิทธิ์บัญชีของคุณ">
-            <div className="panel-header">
-              <div>
-                <div className="panel-title-row">
-                  <h2 className="panel-title">บัญชีที่กำลังใช้งาน: {currentUser.username}</h2>
-                  <span className="cat-badge upload">
-                    {ROLE_PRESET_META[currentUser.rolePreset].shortLabel}
-                  </span>
+      {activeTab === 'security' && (
+        canManageUsers && currentUser && users && securityPolicy && onUpdateUsers && onUpdatePolicy && onLockNow ? (
+          <UserPermissionsPanel
+            currentUser={currentUser}
+            users={users}
+            securityPolicy={securityPolicy}
+            auditLog={auditLog}
+            onUpdateUsers={onUpdateUsers}
+            onUpdatePolicy={onUpdatePolicy}
+            onLockNow={onLockNow}
+            onNotify={onNotify}
+          />
+        ) : (
+          currentUser && (
+            <section className="panel-card" aria-label="สถานะสิทธิ์บัญชีของคุณ">
+              <div className="panel-header">
+                <div>
+                  <div className="panel-title-row">
+                    <h2 className="panel-title">บัญชีที่กำลังใช้งาน: {currentUser.username}</h2>
+                    <span className="cat-badge upload">
+                      {ROLE_PRESET_META[currentUser.rolePreset].shortLabel}
+                    </span>
+                  </div>
+                  <p className="panel-subtitle">
+                    บัญชีของคุณไม่ได้รับสิทธิ์จัดการผู้ใช้รายอื่น (Manage Users) สามารถใช้งานตามสิทธิ์ที่ได้รับมอบหมายได้ทันที
+                  </p>
                 </div>
-                <p className="panel-subtitle">
-                  บัญชีของคุณไม่ได้รับสิทธิ์จัดการผู้ใช้รายอื่น (Manage Users) สามารถใช้งานตามสิทธิ์ที่ได้รับมอบหมายได้ทันที
-                </p>
+                {onLockNow && (
+                  <button type="button" className="btn btn-soft btn-sm" onClick={onLockNow}>
+                    <Lock size={13} /> ล็อกหน้าจอ
+                  </button>
+                )}
               </div>
-              {onLockNow && (
-                <button type="button" className="btn btn-soft btn-sm" onClick={onLockNow}>
-                  <Lock size={13} /> ล็อกหน้าจอ
-                </button>
-              )}
-            </div>
-          </section>
+            </section>
+          )
         )
       )}
 
-      <div className="settings-grid">
-      {/* LEFT COLUMN: AGENCY SEAL + BACKDROP THEME + PRINT CALIBRATION */}
-      <div className="settings-column">
+      <div
+        className={
+          activeTab === 'issuer' || activeTab === 'security' ? 'settings-grid' : 'form-stack'
+        }
+        style={activeTab === 'print' ? { maxWidth: 860 } : undefined}
+      >
+      {activeTab === 'issuer' && (
         <section className="panel-card">
           <div className="panel-header">
             <div>
@@ -265,8 +313,10 @@ export function SettingsWorkspace({
             </p>
           </div>
         </section>
+      )}
 
-        {/* WEBSITE BACKDROP UX/UI SETTINGS */}
+      {/* WEBSITE BACKDROP UX/UI SETTINGS */}
+      {activeTab === 'backdrop' && (
         <section className="panel-card">
           <div className="panel-header">
             <div style={{ flex: 1, minWidth: 0 }}>
@@ -369,8 +419,10 @@ export function SettingsWorkspace({
             </div>
           </div>
         </section>
+      )}
 
-        {/* PRINT CALIBRATION */}
+      {/* PRINT CALIBRATION */}
+      {activeTab === 'print' && (
         <section className="panel-card">
           <div className="panel-header">
             <div>
@@ -532,10 +584,10 @@ export function SettingsWorkspace({
             </div>
           </div>
         </section>
-      </div>
+      )}
 
-      {/* RIGHT COLUMN: GLOBAL ISSUER PROFILE + STORAGE HEALTH & DANGER ZONE */}
-      <div className="settings-column">
+      {/* RIGHT COLUMN: GLOBAL ISSUER PROFILE */}
+      {activeTab === 'issuer' && (
         <section className="panel-card">
           <div className="panel-header">
             <div>
@@ -705,7 +757,9 @@ export function SettingsWorkspace({
             </div>
           </div>
         </section>
+      )}
 
+      {activeTab === 'security' && (
         <section className="panel-card">
           <div className="panel-header">
             <div>
@@ -728,9 +782,18 @@ export function SettingsWorkspace({
                 justifyContent: 'space-between',
                 padding: '9px 12px',
                 borderRadius: 9,
-                background: 'var(--status-success-bg)',
-                border: '1px solid var(--status-success-border)',
-                color: 'var(--status-success-ink)',
+                background:
+                  storageStats.engine !== 'localStorage'
+                    ? 'var(--status-success-bg)'
+                    : 'var(--status-warn-bg, #fffbeb)',
+                border:
+                  storageStats.engine !== 'localStorage'
+                    ? '1px solid var(--status-success-border)'
+                    : '1px solid var(--status-warn-border, #fde68a)',
+                color:
+                  storageStats.engine !== 'localStorage'
+                    ? 'var(--status-success-ink)'
+                    : 'var(--status-warn-ink, #92400e)',
                 fontSize: 12.5,
                 fontWeight: 600,
               }}
@@ -738,7 +801,11 @@ export function SettingsWorkspace({
               <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <Database size={14} /> {storageStats.engine}
               </span>
-              <span>พร้อมใช้งานปกติ</span>
+              <span>
+                {storageStats.engine !== 'localStorage'
+                  ? 'พร้อมใช้งานปกติ (ถาวรในเบราว์เซอร์)'
+                  : 'โหมดสำรองชั่วคราว (ความจุจำกัด — ควรสำรอง JSON)'}
+              </span>
             </div>
 
             <div className="form-grid-2">
@@ -766,11 +833,17 @@ export function SettingsWorkspace({
               </div>
             </div>
 
-            <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
+            <div style={{ fontSize: 12, color: 'var(--ink-muted)', lineHeight: 1.55 }}>
               บันทึกล่าสุด:{' '}
               {storageStats.lastSavedAt
                 ? new Date(storageStats.lastSavedAt).toLocaleString('th-TH')
                 : 'อัปเดตอัตโนมัติ'}{' '}
+              {storageStats.lastAutoBackupAt && (
+                <>
+                  · สำรอง JSON ล่าสุด:{' '}
+                  {new Date(storageStats.lastAutoBackupAt).toLocaleString('th-TH')}{' '}
+                </>
+              )}
               · แม่แบบ {savedProfilesCount} ชุด · ข้อมูลร่าง {draftVaultCount} รายการ
             </div>
 
@@ -821,7 +894,9 @@ export function SettingsWorkspace({
             </div>
           </div>
         </section>
+      )}
 
+      {activeTab === 'security' && (
         <section
           className="panel-card"
           style={{ borderColor: 'var(--status-danger-border)', background: '#fffafa' }}
@@ -848,8 +923,8 @@ export function SettingsWorkspace({
             </button>
           </div>
         </section>
+      )}
       </div>
-    </div>
     </div>
   );
 }

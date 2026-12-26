@@ -554,8 +554,9 @@ function drawFrontCardOnCanvas(
 
   ctx.textAlign = 'center';
   const nameLineHalfW = 125;
-  if (resolved.issuerName) {
-    const issuerNameParen = `(${resolved.issuerName})`;
+  const cleanIssuerName = resolved.issuerName.trim().replace(/^\((.*)\)$/, '$1').trim();
+  if (cleanIssuerName) {
+    const issuerNameParen = `(${cleanIssuerName})`;
     fitText(ctx, issuerNameParen, 400, Math.round(28 * fs), issuerMaxW, 18, f);
     ctx.fillText(issuerNameParen, issuerCenter, fy + 478);
   } else {
@@ -764,10 +765,16 @@ async function loadCardAssets(card: VolunteerCard, settings: AppSettings) {
   let issuerSigImg: HTMLImageElement | null = null;
   let holderSigImg: HTMLImageElement | null = null;
 
+  const rawLogo = settings.logoSrc || DEFAULT_LOGO_SRC;
+  const normalizedLogo = rawLogo === '/LOGO.png' ? DEFAULT_LOGO_SRC : rawLogo;
   try {
-    logoImg = await loadImage(settings.logoSrc || DEFAULT_LOGO_SRC);
+    logoImg = await loadImage(normalizedLogo);
   } catch {
-    logoImg = null;
+    try {
+      logoImg = await loadImage(DEFAULT_LOGO_SRC);
+    } catch {
+      logoImg = null;
+    }
   }
   if (resolved.photo) {
     try {

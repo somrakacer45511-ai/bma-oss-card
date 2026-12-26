@@ -50,11 +50,11 @@ import { ALL_PERMISSIONS_TRUE } from '../utils/auth';
 import {
   addYearsMinusOneDay,
   auditCardText,
-  buildCardVerificationQrText,
   extractDigits,
   formatCitizenId,
   formatDisplayDateBE,
   getTodayIso,
+  toArabicDigits,
   validateThaiCitizenId,
 } from '../utils/thaiFormat';
 import {
@@ -150,6 +150,7 @@ export function StudioWorkspace({
   const [certZoom, setCertZoom] = useState(1);
   const [showCertSignGuide, setShowCertSignGuide] = useState(false);
   const [auditExpanded, setAuditExpanded] = useState(false);
+  const [readinessDetailsOpen, setReadinessDetailsOpen] = useState(false);
   const [positionDropdownOpen, setPositionDropdownOpen] = useState(false);
   const [showExtraFields, setShowExtraFields] = useState(false);
   const [vaultOpen, setVaultOpen] = useState(false);
@@ -199,9 +200,15 @@ export function StudioWorkspace({
   }, [allCards, draft.citizenId, draft.id]);
 
   const duplicateCardNumberOwner = useMemo(() => {
-    const num = draft.cardNumber.trim();
+    const num = toArabicDigits(draft.cardNumber).trim().replace(/\s+/g, '');
     if (!num) return null;
-    return allCards.find((c) => c.id !== draft.id && c.cardNumber.trim() === num) || null;
+    return (
+      allCards.find(
+        (c) =>
+          c.id !== draft.id &&
+          toArabicDigits(c.cardNumber).trim().replace(/\s+/g, '') === num,
+      ) || null
+    );
   }, [allCards, draft.cardNumber, draft.id]);
 
   const affiliationSuggestions = useMemo(() => {
@@ -483,136 +490,149 @@ export function StudioWorkspace({
               </span>
             </div>
 
-            <div className="readiness-progress-wrap">
-              <div className="readiness-progress-head">
-                <span>ความพร้อมข้อมูลสำคัญ ({readinessStepsCompleted}/5 รายการ)</span>
-                <span>{readinessPercent === 100 ? 'พร้อมพิมพ์บัตร & ใบรับรอง ✓' : `เหลืออีก ${5 - readinessStepsCompleted} รายการ`}</span>
-              </div>
-              <div className="readiness-progress-track">
-                <div
-                  className={`readiness-progress-fill ${readinessPercent === 100 ? 'is-complete' : ''}`}
-                  style={{ width: `${readinessPercent}%` }}
-                />
-              </div>
-            </div>
+            <div className={`studio-health-compact ${auditClass}`} aria-label="สถานะความพร้อมเอกสารและตัวสะกด">
+              <div className="studio-health-top">
+                <div className="studio-health-progress-col">
+                  <div className="readiness-progress-head" style={{ marginBottom: 4 }}>
+                    <span>ความพร้อม ({readinessStepsCompleted}/5 รายการ)</span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <SearchCheck
+                        size={13}
+                        color={
+                          auditErrorsCount > 0
+                            ? '#dc2626'
+                            : auditIssues.length > 0
+                              ? '#b45309'
+                              : 'var(--brand-primary)'
+                        }
+                      />
+                      {auditIssues.length === 0
+                        ? 'ตัวสะกด 0 จุด'
+                        : `ตรวจสะกด ${auditIssues.length} จุด`}
+                    </span>
+                  </div>
+                  <div className="readiness-progress-track">
+                    <div
+                      className={`readiness-progress-fill ${readinessPercent === 100 ? 'is-complete' : ''}`}
+                      style={{ width: `${readinessPercent}%` }}
+                    />
+                  </div>
+                </div>
 
-            {/* Document Readiness Checklist Strip */}
-            <div className="readiness-strip" aria-label="ความครบถ้วนของเอกสาร">
-              <span className={`readiness-pill ${draft.fullName.trim() ? 'ok' : 'missing'}`}>
-                {draft.fullName.trim() ? <CheckCircle2 size={11} /> : <Circle size={11} />}
-                ชื่อ-สกุล
-              </span>
-            <span
-              className={`readiness-pill ${draft.cardNumber.trim() ? 'ok' : 'missing'}`}
-              onClick={!draft.cardNumber.trim() ? onGenerateNextNumber : undefined}
-              title={!draft.cardNumber.trim() ? 'คลิกเพื่อรันเลขที่บัตรอัตโนมัติ' : undefined}
-            >
-              {draft.cardNumber.trim() ? <CheckCircle2 size={11} /> : <Circle size={11} />}
-              เลขที่บัตร
-            </span>
-            <span
-              className={`readiness-pill ${
-                citizenCheck.isComplete && citizenCheck.isValid ? 'ok' : 'missing'
-              }`}
-            >
-              {citizenCheck.isComplete && citizenCheck.isValid ? (
-                <CheckCircle2 size={11} />
-              ) : (
-                <Circle size={11} />
-              )}
-              เลข ปชช.
-            </span>
-            <button
-              type="button"
-              className={`readiness-pill ${draft.photo ? 'ok' : 'missing'}`}
-              onClick={() => !draft.photo && photoInputRef.current?.click()}
-              title={!draft.photo ? 'คลิกเพื่ออัปโหลดรูปถ่าย' : undefined}
-            >
-              {draft.photo ? <CheckCircle2 size={11} /> : <Circle size={11} />}
-              รูปถ่าย
-            </button>
-            <button
-              type="button"
-              className={`readiness-pill ${hasIssuerName ? 'ok' : 'missing'}`}
-              onClick={!hasIssuerName ? onOpenIssuerSignature : undefined}
-              title={!hasIssuerName ? 'คลิกเพื่อตั้งค่าชื่อ/ลายเซ็นผู้ออกบัตร' : undefined}
-            >
-              {hasIssuerName ? <CheckCircle2 size={11} /> : <Circle size={11} />}
-              ผู้ออกบัตร
-            </button>
-          </div>
-
-          {/* Live Text & Thai Spelling Guard */}
-          <div className={`audit-guard-card ${auditClass}`} aria-label="ระบบตรวจสอบข้อความและตัวสะกด">
-            <div className="audit-guard-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                <SearchCheck
-                  size={15}
-                  color={
-                    auditErrorsCount > 0
-                      ? '#dc2626'
-                      : auditIssues.length > 0
-                        ? '#b45309'
-                        : 'var(--brand-primary)'
-                  }
-                />
-                <span>
-                  {auditIssues.length === 0
-                    ? 'ตรวจอักขระและตัวสะกดหน้า-หลังบัตรครบถ้วน (0 จุดผิด)'
-                    : `พบข้อมูล/ตัวสะกดควรตรวจสอบ ${auditIssues.length} จุด`}
-                </span>
-                <span className="cat-badge edit">หมวดแก้ไข</span>
-              </div>
-
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {onAutoFixText && (
-                  <button
-                    type="button"
-                    className="btn btn-soft btn-sm"
-                    style={{ height: 26, padding: '0 8px', fontSize: 11.5 }}
-                    onClick={onAutoFixText}
-                    title="แก้ไขช่องว่างซ้อน สระลอย และคำสะกดผิดทั่วไปบนหน้า/หลังบัตรและแม่แบบอัตโนมัติ"
-                  >
-                    <Wand2 size={12} /> แก้คำสะกดอัตโนมัติ
-                  </button>
-                )}
-                {auditIssues.length > 0 && (
+                <div className="studio-health-actions">
+                  {onAutoFixText && (
+                    <button
+                      type="button"
+                      className="btn btn-soft btn-sm"
+                      style={{ height: 26, padding: '0 8px', fontSize: 11.5 }}
+                      onClick={onAutoFixText}
+                      title="แก้ไขช่องว่างซ้อน สระลอย และคำสะกดผิดทั่วไปบนหน้า/หลังบัตรและแม่แบบอัตโนมัติ"
+                    >
+                      <Wand2 size={12} /> แก้คำอัตโนมัติ
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
                     style={{ height: 26, padding: '0 8px', fontSize: 11.5 }}
-                    onClick={() => setAuditExpanded((v) => !v)}
+                    onClick={() => setReadinessDetailsOpen((v) => !v)}
                   >
-                    {auditExpanded ? 'ซ่อนรายละเอียด' : `ดูรายการ (${auditIssues.length})`}
+                    {readinessDetailsOpen ? 'ย่อเช็กลิสต์' : 'เช็กลิสต์ 5 ข้อ'}
                   </button>
-                )}
+                  {auditIssues.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ height: 26, padding: '0 8px', fontSize: 11.5 }}
+                      onClick={() => setAuditExpanded((v) => !v)}
+                    >
+                      {auditExpanded ? 'ซ่อนคำผิด' : `ดูคำผิด (${auditIssues.length})`}
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
 
-            {auditExpanded && auditIssues.length > 0 && (
-              <div className="audit-guard-list">
-                {auditIssues.map((issue) => (
-                  <div key={issue.id} className="audit-issue-row">
-                    <span className={`audit-scope-badge ${issue.scope}`}>
-                      {issue.scope === 'front'
-                        ? 'หน้าบัตร'
-                        : issue.scope === 'back'
-                          ? 'หลังบัตร'
-                          : 'ใบรับรอง'}
+              {(readinessDetailsOpen || readinessStepsCompleted < 5) && (
+                <div className="readiness-strip" aria-label="ความครบถ้วนของเอกสาร">
+                  {(readinessDetailsOpen || !draft.fullName.trim()) && (
+                    <span className={`readiness-pill ${draft.fullName.trim() ? 'ok' : 'missing'}`}>
+                      {draft.fullName.trim() ? <CheckCircle2 size={11} /> : <Circle size={11} />}
+                      ชื่อ-สกุล
                     </span>
-                    <div>
-                      <strong>{issue.fieldLabel}:</strong> {issue.message}
-                      {issue.suggestion && (
-                        <span style={{ color: 'var(--ink-muted)', marginLeft: 4 }}>
-                          ({issue.suggestion})
-                        </span>
+                  )}
+                  {(readinessDetailsOpen || !draft.cardNumber.trim()) && (
+                    <span
+                      className={`readiness-pill ${draft.cardNumber.trim() ? 'ok' : 'missing'}`}
+                      onClick={!draft.cardNumber.trim() ? onGenerateNextNumber : undefined}
+                      title={!draft.cardNumber.trim() ? 'คลิกเพื่อรันเลขที่บัตรอัตโนมัติ' : undefined}
+                    >
+                      {draft.cardNumber.trim() ? <CheckCircle2 size={11} /> : <Circle size={11} />}
+                      เลขที่บัตร
+                    </span>
+                  )}
+                  {(readinessDetailsOpen || !(citizenCheck.isComplete && citizenCheck.isValid)) && (
+                    <span
+                      className={`readiness-pill ${
+                        citizenCheck.isComplete && citizenCheck.isValid ? 'ok' : 'missing'
+                      }`}
+                    >
+                      {citizenCheck.isComplete && citizenCheck.isValid ? (
+                        <CheckCircle2 size={11} />
+                      ) : (
+                        <Circle size={11} />
                       )}
+                      เลข ปชช.
+                    </span>
+                  )}
+                  {(readinessDetailsOpen || !draft.photo) && (
+                    <button
+                      type="button"
+                      className={`readiness-pill ${draft.photo ? 'ok' : 'missing'}`}
+                      onClick={() => !draft.photo && photoInputRef.current?.click()}
+                      title={!draft.photo ? 'คลิกเพื่ออัปโหลดรูปถ่าย' : undefined}
+                    >
+                      {draft.photo ? <CheckCircle2 size={11} /> : <Circle size={11} />}
+                      รูปถ่าย
+                    </button>
+                  )}
+                  {(readinessDetailsOpen || !hasIssuerName) && (
+                    <button
+                      type="button"
+                      className={`readiness-pill ${hasIssuerName ? 'ok' : 'missing'}`}
+                      onClick={!hasIssuerName ? onOpenIssuerSignature : undefined}
+                      title={!hasIssuerName ? 'คลิกเพื่อตั้งค่าชื่อ/ลายเซ็นผู้ออกบัตร' : undefined}
+                    >
+                      {hasIssuerName ? <CheckCircle2 size={11} /> : <Circle size={11} />}
+                      ผู้ออกบัตร
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {auditExpanded && auditIssues.length > 0 && (
+                <div className="audit-guard-list">
+                  {auditIssues.map((issue) => (
+                    <div key={issue.id} className="audit-issue-row">
+                      <span className={`audit-scope-badge ${issue.scope}`}>
+                        {issue.scope === 'front'
+                          ? 'หน้าบัตร'
+                          : issue.scope === 'back'
+                            ? 'หลังบัตร'
+                            : 'ใบรับรอง'}
+                      </span>
+                      <div>
+                        <strong>{issue.fieldLabel}:</strong> {issue.message}
+                        {issue.suggestion && (
+                          <span style={{ color: 'var(--ink-muted)', marginLeft: 4 }}>
+                            ({issue.suggestion})
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+                  ))}
+                </div>
+              )}
+            </div>
 
           {/* Portrait Photo + Cropper Trigger */}
           <div className="photo-upload-box">
@@ -679,15 +699,7 @@ export function StudioWorkspace({
                   <div className="group-box-sub">กรอกเลขที่บัตร เลขประจำตัว ชื่อ-สกุล และสังกัด</div>
                 </div>
               </div>
-            </div>
-
-            <div className="remember-defaults-bar" aria-label="ตัวช่วยจำค่าที่กรอกประจำ">
-              <span style={{ fontWeight: 600 }}>
-                {hasRememberedDefaults
-                  ? `ค่าจำประจำ: ${rememberedDefaults.affiliation || rememberedDefaults.district || rememberedDefaults.position || 'ตั้งค่าแล้ว'}`
-                  : 'ยังไม่ได้ตั้งค่าประจำสำหรับเติมฟอร์มด่วน'}
-              </span>
-              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+              <div className="studio-defaults-actions" aria-label="ตัวช่วยจำค่าที่กรอกประจำ">
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
@@ -695,7 +707,7 @@ export function StudioWorkspace({
                   onClick={onSaveRememberedDefaults}
                   title="จดจำ สังกัด, ตำแหน่ง, เขต และผู้ออกบัตรจากฟอร์มนี้ไว้ใช้รอบหน้า"
                 >
-                  จำค่าประจำจากฟอร์มนี้
+                  จำค่าประจำ
                 </button>
                 <button
                   type="button"
@@ -703,7 +715,11 @@ export function StudioWorkspace({
                   style={{ height: 26, fontSize: 11.5, padding: '0 8px' }}
                   disabled={!hasRememberedDefaults}
                   onClick={onApplyRememberedDefaults}
-                  title="เติม สังกัด, ตำแหน่ง, เขต และผู้ออกบัตรที่จำไว้อัตโนมัติ"
+                  title={
+                    hasRememberedDefaults
+                      ? `เติมค่าประจำ (${rememberedDefaults.affiliation || rememberedDefaults.district || rememberedDefaults.position || 'ตั้งค่าแล้ว'})`
+                      : 'ยังไม่ได้ตั้งค่าประจำสำหรับเติมฟอร์มด่วน'
+                  }
                 >
                   เติมค่าที่จำไว้
                 </button>
@@ -1418,29 +1434,6 @@ export function StudioWorkspace({
                   </div>
                 </div>
               </div>
-
-              {tpl.showQrCode && (
-                <div
-                  style={{
-                    fontSize: 11,
-                    color: 'var(--ink-muted)',
-                    background: '#ffffff',
-                    padding: '4px 10px',
-                    borderRadius: 6,
-                    border: '1px solid var(--border-subtle)',
-                    maxWidth: '100%',
-                    overflowX: 'auto',
-                  }}
-                >
-                  <strong>ข้อมูลใน QR:</strong>{' '}
-                  <span className="mono">
-                    {buildCardVerificationQrText(
-                      effectivePreviewCard,
-                      tpl.qrContentMode || 'official',
-                    )}
-                  </span>
-                </div>
-              )}
             </>
           )}
 

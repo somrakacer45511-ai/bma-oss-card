@@ -9,7 +9,7 @@ interface SignatureModalProps {
 }
 
 export function SignatureModal({ title, initialValue, onCancel, onSave }: SignatureModalProps) {
-  const [mode, setMode] = useState<'draw' | 'upload'>('draw');
+  const [mode, setMode] = useState<'draw' | 'upload'>(() => (initialValue ? 'upload' : 'draw'));
   const [penColor, setPenColor] = useState<'#0f172a' | '#1e3a8a'>('#0f172a');
   const [penWidth, setPenWidth] = useState(2.6);
   const [uploadedRaw, setUploadedRaw] = useState<string>(initialValue || '');

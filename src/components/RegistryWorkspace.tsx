@@ -18,6 +18,7 @@ import type { UserPermissions } from '../types/auth';
 import type { CardStatus, PrintLayoutMode, VolunteerCard } from '../types/card';
 import { ALL_PERMISSIONS_TRUE } from '../utils/auth';
 import {
+  compareCardNumbers,
   extractDigits,
   formatDisplayDateBE,
   getCardStatus,
@@ -29,7 +30,7 @@ interface RegistryWorkspaceProps {
   cards: VolunteerCard[];
   selectedIds: string[];
   printLayout: PrintLayoutMode;
-  initialFilter?: 'all' | CardStatus | 'no_photo';
+  initialFilter?: 'all' | 'attention' | CardStatus | 'no_photo';
   permissions?: UserPermissions;
   onEditCard: (card: VolunteerCard) => void;
   onDuplicateCard: (card: VolunteerCard) => void;
@@ -49,7 +50,7 @@ interface RegistryWorkspaceProps {
   onLoadDemoBatch: () => void;
 }
 
-type StatusFilter = 'all' | CardStatus | 'no_photo';
+type StatusFilter = 'all' | 'attention' | CardStatus | 'no_photo';
 type SortOption = 'updated' | 'cardNumber' | 'fullName' | 'expiry';
 
 const STATUS_LABELS: Record<CardStatus, string> = {
@@ -94,6 +95,27 @@ export function RegistryWorkspace({
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const perPage = printLayout === 'duplex-separate' ? 10 : 5;
 
+  const filterCounts = useMemo(() => {
+    const counts: Record<StatusFilter, number> = {
+      all: cards.length,
+      attention: 0,
+      active: 0,
+      expiring_soon: 0,
+      expired: 0,
+      needs_photo: 0,
+      no_photo: 0,
+      incomplete: 0,
+    };
+    for (const c of cards) {
+      const st = getCardStatus(c);
+      counts[st] += 1;
+      if (!c.photo) counts.no_photo += 1;
+      const days = getDaysUntilExpiry(c.expiryDate);
+      if (days !== null && days <= 90) counts.attention += 1;
+    }
+    return counts;
+  }, [cards]);
+
   const affiliations = useMemo(() => {
     const set = new Set<string>();
     cards.forEach((c) => {
@@ -109,6 +131,9 @@ export function RegistryWorkspace({
     const list = cards.filter((card) => {
       if (statusFilter === 'no_photo' || statusFilter === 'needs_photo') {
         if (card.photo) return false;
+      } else if (statusFilter === 'attention') {
+        const days = getDaysUntilExpiry(card.expiryDate);
+        if (days === null || days > 90) return false;
       } else if (statusFilter !== 'all') {
         if (getCardStatus(card) !== statusFilter) return false;
       }
@@ -139,7 +164,7 @@ export function RegistryWorkspace({
 
     return [...list].sort((a, b) => {
       if (sortBy === 'cardNumber') {
-        return toArabicDigits(a.cardNumber).localeCompare(toArabicDigits(b.cardNumber), 'th');
+        return compareCardNumbers(a.cardNumber, b.cardNumber);
       }
       if (sortBy === 'fullName') {
         return a.fullName.localeCompare(b.fullName, 'th');
@@ -255,21 +280,21 @@ export function RegistryWorkspace({
         <div className="filter-pills">
           {(
             [
-              ['all', 'ทั้งหมด'],
-              ['active', 'ใช้งานปกติ'],
-              ['expiring_soon', 'ใกล้หมดอายุ (≤ 90 วัน)'],
-              ['expired', 'หมดอายุแล้ว'],
-              ['no_photo', 'รอรูปถ่าย'],
-              ['incomplete', 'ข้อมูลไม่ครบ'],
-            ] as [StatusFilter, string][]
-          ).map(([key, label]) => (
+              ['all', 'ทั้งหมด', filterCounts.all],
+              ['active', 'ใช้งานปกติ', filterCounts.active],
+              ['attention', 'ใกล้หมดอายุ / หมดอายุ', filterCounts.attention],
+              ['no_photo', 'รอรูปถ่าย', filterCounts.no_photo],
+              ['incomplete', 'ข้อมูลไม่ครบ', filterCounts.incomplete],
+            ] as [StatusFilter, string, number][]
+          ).map(([key, label, count]) => (
             <button
               key={key}
               type="button"
               className={`filter-pill ${statusFilter === key ? 'active' : ''}`}
               onClick={() => setStatusFilter(key)}
             >
-              {label}
+              <span>{label}</span>
+              <span style={{ opacity: 0.78, fontSize: 11 }}>({count})</span>
             </button>
           ))}
         </div>
